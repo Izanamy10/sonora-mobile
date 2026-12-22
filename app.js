@@ -4,9 +4,13 @@ import * as DB from './db.js';
 import * as P from './player.js';
 import { coverUrl, dropCover, clearCovers } from './covers.js';
 import { importFiles } from './importer.js';
+import { initFx, setFx } from './fx.js';
 
-const VERSION = '1.0.0';
-const ACCENTS = ['#8b5cf6', '#ec4899', '#ef4444', '#f59e0b', '#10b981', '#06b6d4', '#3b82f6'];
+const VERSION = '1.1.0';
+const ACCENTS = ['#00e5ff', '#ff2bd6', '#ff2a55', '#9d5cff', '#b6ff3c', '#ffb81c', '#3d7bff'];
+// anciennes couleurs (1.0.x) -> équivalents néon ; le violet d'origine devient le cyan par défaut
+const NEON_OF = { '#8b5cf6': '#00e5ff', '#06b6d4': '#00e5ff', '#ec4899': '#ff2bd6', '#ef4444': '#ff2a55', '#f59e0b': '#ffb81c', '#10b981': '#b6ff3c', '#22c55e': '#b6ff3c', '#3b82f6': '#3d7bff' };
+const FX_LEVELS = [['full', 'Complets'], ['reduced', 'Réduits'], ['off', 'Aucun']];
 
 const S = {
   tracks: new Map(), playlists: [],
@@ -249,7 +253,9 @@ const VIEWS = {
         <div class="kv"><span>Espace utilisé / disponible</span><b id="st-usage">…</b></div>
         <div class="kv"><span>Stockage protégé</span><b id="st-persist">…</b></div>
         <p class="sp">Les morceaux sont copiés dans la mémoire de l’appli : ils se lisent sans Wi-Fi ni PC. Garde aussi les originaux (iCloud Drive ou PC) : si tu supprimes l’icône Sonora de l’écran d’accueil, iOS efface ces copies.</p></div>
-      <div class="card-set"><h3>Apparence</h3><div class="sw">${ACCENTS.map((c) => `<button class="swb ${document.documentElement.dataset.accent === c ? 'on' : ''}" style="background:${c}" data-act="accent" data-c="${c}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>
+      <div class="card-set"><h3>Apparence</h3><div class="sw">${ACCENTS.map((c) => `<button class="swb ${document.documentElement.dataset.accent === c ? 'on' : ''}" style="background:${c}" data-act="accent" data-c="${c}" aria-label="Couleur ${c}"></button>`).join('')}</div>
+        <div class="fxr"><span>Effets visuels</span><div class="seg">${FX_LEVELS.map(([v, l]) => `<button class="${(document.documentElement.dataset.fx || 'full') === v ? 'on' : ''}" data-act="fx" data-v="${v}">${l}</button>`).join('')}</div>
+        <p class="sp">Parasites, secousses et titres dédoublés. « Réduits » ou « Aucun » économisent la batterie.</p></div></div>
       <div class="card-set"><h3>Données</h3><button class="btn danger" data-act="wipe">${icon('trash', 16)} Supprimer toute la musique de l’appli</button></div>
       <div class="card-set"><h3>À propos</h3><div class="kv"><span>Sonora Mobile</span><b>${VERSION}</b></div>
         <button class="btn" data-act="check-update">${icon('refresh', 16)} Rechercher une mise à jour</button><p class="sp" id="upd"></p></div>`,
@@ -535,6 +541,7 @@ const ACT = {
     else if (r === 'album') { closeNp(); S.tab = 'albums'; S.stack = []; push({ name: 'album', key: albumKey(t) }); }
     else if (r === 'artist') { closeNp(); S.tab = 'artists'; S.stack = []; push({ name: 'artist', key: norm(t.artist) }); }
   },
+  fx: (el) => { setFx(el.dataset.v); $$('.seg button[data-act="fx"]').forEach((b) => b.classList.toggle('on', b === el)); },
   accent: (el) => { setAccent(el.dataset.c); DB.kvSet('accent', el.dataset.c); $$('.swb').forEach((b) => b.classList.toggle('on', b === el)); },
   wipe: async () => {
     if (!await confirmSheet('Tout supprimer ?', 'Toute la musique, les playlists et les favoris de Sonora Mobile seront effacés de cet iPhone. Les fichiers d’origine ne sont pas touchés.', 'Tout supprimer', true)) return;
@@ -557,8 +564,14 @@ const ACT = {
 };
 
 function setAccent(c) {
-  document.documentElement.style.setProperty('--accent', c);
-  document.documentElement.dataset.accent = c;
+  const st = document.documentElement.style;
+  const m = /^#([0-9a-f]{6})$/i.exec(c) || /^#([0-9a-f]{6})$/i.exec(ACCENTS[0]);
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  st.setProperty('--accent', '#' + m[1]);
+  st.setProperty('--accent-rgb', r + ', ' + g + ', ' + b);
+  st.setProperty('--accent-soft', 'rgba(' + r + ',' + g + ',' + b + ',.15)');
+  st.setProperty('--accent-fg', (0.299 * r + 0.587 * g + 0.114 * b) > 140 ? '#031016' : '#fff'); // texte lisible sur la couleur
+  document.documentElement.dataset.accent = '#' + m[1];
 }
 
 function bind() {
@@ -604,6 +617,7 @@ async function init() {
     <section id="np"></section>`;
   buildPlayerUi();
   bind();
+  await initFx();
 
   P.init(getTrack);
   const b = P.bus;
@@ -619,7 +633,9 @@ async function init() {
   });
 
   try { await reloadAll(); } catch (e) { toast('Mémoire de l’appli inaccessible : ' + (e.message || e), 8000); }
-  const acc = await DB.kvGet('accent', ACCENTS[0]); setAccent(acc);
+  let acc = await DB.kvGet('accent', ACCENTS[0]);
+  if (NEON_OF[acc]) { acc = NEON_OF[acc]; DB.kvSet('accent', acc).catch(() => {}); }
+  setAccent(acc);
   const so = await DB.kvGet('sort', 'recent'); if (SORTS[so]) S.sort = so;
   await P.restore();
   render();

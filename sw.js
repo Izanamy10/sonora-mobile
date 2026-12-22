@@ -1,10 +1,10 @@
 'use strict';
 // Service worker : met l'appli en cache pour qu'elle démarre sans connexion. Augmenter VERSION à chaque publication.
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const CACHE = 'sonora-mobile-' + VERSION;
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'app.js', 'util.js', 'db.js', 'tags.js', 'zip.js', 'importer.js', 'player.js', 'covers.js', 'icons.js',
+  'app.js', 'util.js', 'db.js', 'tags.js', 'zip.js', 'importer.js', 'player.js', 'covers.js', 'icons.js', 'fx.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/maskable-512.png',
 ];
 
