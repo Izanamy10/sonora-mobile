@@ -255,6 +255,10 @@ body.has-mini #toasts { bottom: calc(var(--tab) + var(--mini) + var(--sab) + 12p
 }
 html[data-fx="off"] .gl { animation: none; }
 html[data-fx="reduced"] .gl { animation-duration: .2s; }
+.np-art { position: relative; flex: none; width: min(100%, 52vh); aspect-ratio: 1; }
+.np-art .np-cv { width: 100%; }
+#np.lyr-on .np-art { display: none; }
+.ly-none .pill { margin-top: 16px; }
 /* paroles sur l'écran de lecture : elles prennent la place de la pochette */
 .np-lyr { display: none; }
 .np-lyr { scrollbar-width: none; }

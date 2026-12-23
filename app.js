@@ -5,9 +5,12 @@ import * as P from './player.js';
 import { coverUrl, dropCover, clearCovers } from './covers.js';
 import { importFiles } from './importer.js';
 import { initFx, setFx } from './fx.js';
-import { lyricsPanel } from './lyrics.js';
+import { lyricsPanel, hasLyrics } from './lyrics.js';
+import { findLyrics } from './lrclib.js';
+import { SKINS, applySkin, currentSkin } from './skins.js';
+import * as Anim from './anim.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const ACCENTS = ['#00e5ff', '#ff2bd6', '#ff2a55', '#9d5cff', '#b6ff3c', '#ffb81c', '#3d7bff'];
 // anciennes couleurs (1.0.x) -> équivalents néon ; le violet d'origine devient le cyan par défaut
 const NEON_OF = { '#8b5cf6': '#00e5ff', '#06b6d4': '#00e5ff', '#ec4899': '#ff2bd6', '#ef4444': '#ff2a55', '#f59e0b': '#ffb81c', '#10b981': '#b6ff3c', '#22c55e': '#b6ff3c', '#3b82f6': '#3d7bff' };
@@ -18,8 +21,10 @@ const S = {
   tab: 'songs', stack: [], tabY: {},
   filter: '', sort: 'recent',
   ids: [], src: null,
-  seeking: false, npOpen: false, lyrOn: false,
+  seeking: false, npOpen: false, lyrOn: false, lyrWeb: true,
 };
+const searching = new Set(); // morceaux dont on cherche les paroles
+let shownView = '', shownTrack = null; // pour n'animer que les vrais changements
 let lyr = null; // panneau de paroles de l'écran de lecture
 
 const SORTS = {
@@ -255,9 +260,12 @@ const VIEWS = {
         <div class="kv"><span>Espace utilisé / disponible</span><b id="st-usage">…</b></div>
         <div class="kv"><span>Stockage protégé</span><b id="st-persist">…</b></div>
         <p class="sp">Les morceaux sont copiés dans la mémoire de l’appli : ils se lisent sans Wi-Fi ni PC. Garde aussi les originaux (iCloud Drive ou PC) : si tu supprimes l’icône Sonora de l’écran d’accueil, iOS efface ces copies.</p></div>
-      <div class="card-set"><h3>Apparence</h3><div class="sw">${ACCENTS.map((c) => `<button class="swb ${document.documentElement.dataset.accent === c ? 'on' : ''}" style="background:${c}" data-act="accent" data-c="${c}" aria-label="Couleur ${c}"></button>`).join('')}</div>
+      <div class="card-set"><h3>Apparence</h3><div class="skins">${SKINS.map((k) => `<button class="skin ${currentSkin() === k.id ? 'on' : ''}" data-act="skin" data-v="${k.id}" aria-pressed="${currentSkin() === k.id}" style="--sbg:${k.bg};--sfg:${k.fg};--c1:${k.pal[0]};--c2:${k.pal[2]}"><i></i><b>${k.name}</b><small>${k.desc}</small></button>`).join('')}</div>
+        ${currentSkin() === 'glitch' ? `<div class="fxr"><span>Couleur du Néon</span><div class="sw">${ACCENTS.map((c) => `<button class="swb ${document.documentElement.dataset.accent === c ? 'on' : ''}" style="background:${c}" data-act="accent" data-c="${c}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>` : ''}
         <div class="fxr"><span>Effets visuels</span><div class="seg">${FX_LEVELS.map(([v, l]) => `<button class="${(document.documentElement.dataset.fx || 'full') === v ? 'on' : ''}" data-act="fx" data-v="${v}">${l}</button>`).join('')}</div>
-        <p class="sp">Parasites, secousses et titres dédoublés. « Réduits » ou « Aucun » économisent la batterie.</p></div></div>
+        <p class="sp">${currentSkin() === 'glitch' ? 'Parasites, secousses et titres dédoublés.' : 'Les animations du style.'} « Réduits » ou « Aucun » économisent la batterie.</p></div></div>
+      <div class="card-set"><h3>Paroles</h3><div class="seg">${[[1, 'Chercher en ligne'], [0, 'Non']].map(([v, l]) => `<button class="${S.lyrWeb === !!v ? 'on' : ''}" data-act="lyr-web" data-v="${v}">${l}</button>`).join('')}</div>
+        <p class="sp">Quand tu ouvres les paroles d’un morceau qui n’en a pas, son titre et son artiste sont envoyés à la base gratuite LRCLIB.</p></div>
       <div class="card-set"><h3>Données</h3><button class="btn danger" data-act="wipe">${icon('trash', 16)} Supprimer toute la musique de l’appli</button></div>
       <div class="card-set"><h3>À propos</h3><div class="kv"><span>Sonora Mobile</span><b>${VERSION}</b></div>
         <button class="btn" data-act="check-update">${icon('refresh', 16)} Rechercher une mise à jour</button><p class="sp" id="upd"></p></div>`,
@@ -287,6 +295,8 @@ function render() {
   observeCovers(sc);
   highlightPlaying();
   sc.scrollTop = !S.stack.length ? (S.tabY[S.tab] || 0) : (v.y || 0);
+  const key = `${v.name}|${v.key || v.id || ''}`;
+  if (key !== shownView) { shownView = key; Anim.page(); }
 }
 function rerender() { const sc = $('#scroller'); const y = sc.scrollTop; render(); sc.scrollTop = y; }
 
@@ -310,7 +320,7 @@ function buildPlayerUi() {
   $('#mini').innerHTML = `<div class="mbar"><i id="mini-p"></i></div>${cvHtml({ id: '', cover: false, title: '' }, 'cv').replace('class="cv"', 'class="cv" id="mini-cv"')}<div class="rt" data-act="np-open"><b id="mini-t"></b><span id="mini-a"></span></div><button class="ico-b" data-act="toggle" id="mini-pp" aria-label="Lecture / pause">${icon('play', 24)}</button><button class="ico-b" data-act="next" aria-label="Suivant">${icon('next', 22)}</button>`;
   $('#np').innerHTML = `<div class="np-in">
     <button class="np-x" data-act="np-close" aria-label="Réduire">${icon('down', 26)}</button>
-    <div class="np-stage"><div class="np-cv" id="np-cv"></div><div class="np-lyr" id="np-lyr"></div></div>
+    <div class="np-stage"><div class="np-art" id="np-art"><div class="np-cv" id="np-cv"></div></div><div class="np-lyr" id="np-lyr"></div></div>
     <div class="np-meta"><div class="np-tt"><b id="np-t"></b><span id="np-a"></span></div><button class="ico-b" id="np-fav" data-act="fav-cur" aria-label="Favori">${icon('heart', 24)}</button></div>
     <input type="range" id="np-seek" min="0" max="1000" step="1" value="0" aria-label="Position">
     <div class="np-times"><span id="np-cur">0:00</span><span id="np-dur">0:00</span></div>
@@ -338,6 +348,7 @@ async function updateTrackUi() {
   const cover = await coverUrl(t.id);
   if (cover && P.Q.cur && P.Q.cur.id === t.id) { $('#mini-cv').style.backgroundImage = `url('${cover}')`; $('#np-cv').style.backgroundImage = `url('${cover}')`; }
   updateLyrUi(); updateFavUi(); updateStateUi(); updateTimeUi(); highlightPlaying();
+  if (shownTrack !== t.id) { const first = shownTrack === null; shownTrack = t.id; if (!first) Anim.track(); }
 }
 
 // Les paroles prennent la place de la pochette.
@@ -345,8 +356,32 @@ function updateLyrUi() {
   $('#np').classList.toggle('lyr-on', S.lyrOn);
   $('#b-lyr').classList.toggle('on', S.lyrOn);
   $('#b-lyr').setAttribute('aria-pressed', String(S.lyrOn));
+  if (S.lyrOn) showLyrics();
+}
+
+/** Affiche les paroles du morceau en cours ; les cherche en ligne si le panneau est visible et qu'il n'en a pas. */
+function showLyrics(force = false) {
   const t = P.Q.cur && getTrack(P.Q.cur.id);
-  if (S.lyrOn) { lyr.set(t || null); lyr.tick(P.audio.currentTime || P.Q.restoreAt || 0); }
+  if (!t) { lyr.set(null); return; }
+  if (!hasLyrics(t) && !searching.has(t.id) && S.npOpen && (force || (S.lyrWeb && !t.lyrMiss))) searchLyrics(t);
+  lyr.set(t, searching.has(t.id) ? 'searching' : !S.lyrWeb && !t.lyrMiss ? 'off' : 'none');
+  lyr.tick(P.audio.currentTime || P.Q.restoreAt || 0);
+}
+
+async function searchLyrics(t) {
+  searching.add(t.id);
+  let failed = false;
+  try {
+    const found = await findLyrics(t);
+    const rec = getTrack(t.id); // le morceau a pu être supprimé, ou recevoir ses paroles du PC entre-temps
+    if (rec && !hasLyrics(rec)) {
+      if (found) { rec.lyrics = found; delete rec.lyrMiss; } else rec.lyrMiss = Date.now();
+      await DB.put('tracks', rec);
+    }
+  } catch (e) { failed = true; console.warn('paroles', e); }
+  searching.delete(t.id);
+  if (!S.lyrOn || !P.Q.cur || P.Q.cur.id !== t.id) return;
+  if (failed) lyr.set(getTrack(t.id), 'offline'); else showLyrics();
 }
 
 function updateFavUi() { const t = P.Q.cur; $('#np-fav').classList.toggle('fav-on', !!(t && getTrack(t.id) && getTrack(t.id).fav)); }
@@ -372,14 +407,15 @@ function updateTimeUi() {
   if (!S.seeking) { const v = d ? Math.round((t / d) * 1000) : 0; $('#np-cur').textContent = fmtTime(t); $('#np-seek').value = v; $('#np-seek').style.setProperty('--p', v / 10 + '%'); }
 }
 
-function openNp() { if (!P.Q.cur) return; S.npOpen = true; $('#np').classList.add('open'); updateLyrUi(); updateTimeUi(); }
-function closeNp() { S.npOpen = false; $('#np').classList.remove('open'); }
+function openNp() { if (!P.Q.cur) return; S.npOpen = true; $('#np').classList.add('open'); updateLyrUi(); updateTimeUi(); Anim.np(true); }
+function closeNp() { if (!S.npOpen) return; S.npOpen = false; $('#np').classList.remove('open'); Anim.np(false); }
 
 // ====================================================================== actions sur les morceaux
 async function toggleFav(id) {
   const t = getTrack(id);
   if (!t) return;
   t.fav = !t.fav;
+  if (t.fav) Anim.like(S.npOpen ? $('#np-fav') : $(`.row[data-id="${CSS.escape(id)}"] .mb`));
   await DB.put('tracks', t);
   updateFavUi();
   rerender();
@@ -537,6 +573,9 @@ const ACT = {
   'np-open': () => openNp(),
   'np-close': () => closeNp(),
   lyrics: () => { S.lyrOn = !S.lyrOn; DB.kvSet('lyrics', S.lyrOn); updateLyrUi(); updateTimeUi(); },
+  'ly-search': () => showLyrics(true),
+  'lyr-web': (el) => { S.lyrWeb = el.dataset.v === '1'; DB.kvSet('lyrWeb', S.lyrWeb); $$('.seg button[data-act="lyr-web"]').forEach((b) => b.classList.toggle('on', b === el)); },
+  skin: (el) => { applySkin(el.dataset.v); setAccent(document.documentElement.dataset.accent || ACCENTS[0]); Anim.decorate(); rerender(); Anim.page(); },
   'ly-line': (el) => { const at = lyr.lineTime(Number(el.dataset.i)); if (at != null) P.seek(at); },
   toggle: () => P.toggle(),
   next: () => { P.unlock(); P.next(false); },
@@ -582,12 +621,14 @@ const ACT = {
 function setAccent(c) {
   const st = document.documentElement.style;
   const m = /^#([0-9a-f]{6})$/i.exec(c) || /^#([0-9a-f]{6})$/i.exec(ACCENTS[0]);
+  document.documentElement.dataset.accent = '#' + m[1];
+  // les autres styles ont leurs propres couleurs : la couleur choisie ne vaut que pour le Néon
+  if (currentSkin() !== 'glitch') { for (const p of ['--accent', '--accent-rgb', '--accent-soft', '--accent-fg']) st.removeProperty(p); return; }
   const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
   st.setProperty('--accent', '#' + m[1]);
   st.setProperty('--accent-rgb', r + ', ' + g + ', ' + b);
   st.setProperty('--accent-soft', 'rgba(' + r + ',' + g + ',' + b + ',.15)');
   st.setProperty('--accent-fg', (0.299 * r + 0.587 * g + 0.114 * b) > 140 ? '#031016' : '#fff'); // texte lisible sur la couleur
-  document.documentElement.dataset.accent = '#' + m[1];
 }
 
 function bind() {
@@ -631,9 +672,13 @@ async function init() {
   app.innerHTML = `<main id="scroller"></main><div id="mini" class="mini hide"></div>
     <nav id="tabbar">${[['songs', 'music', 'Titres'], ['albums', 'disc', 'Albums'], ['artists', 'user', 'Artistes'], ['playlists', 'playlist', 'Playlists'], ['settings', 'gear', 'Réglages']].map(([k, ic, l]) => `<button data-act="tab" data-tab="${k}">${icon(ic, 24)}<span>${l}</span></button>`).join('')}</nav>
     <section id="np"></section>`;
+  let chosen = 'glitch';
+  try { chosen = localStorage.getItem('sonora.skin') || 'glitch'; } catch { /* */ }
+  applySkin(chosen);
   buildPlayerUi();
   bind();
   await initFx();
+  try { Anim.initAnim(); } catch (e) { console.warn('animations', e); } // décoratif : l'appli marche sans
 
   P.init(getTrack);
   const b = P.bus;
@@ -654,6 +699,7 @@ async function init() {
   setAccent(acc);
   const so = await DB.kvGet('sort', 'recent'); if (SORTS[so]) S.sort = so;
   S.lyrOn = !!(await DB.kvGet('lyrics', false));
+  S.lyrWeb = (await DB.kvGet('lyrWeb', true)) !== false;
   await P.restore();
   render();
 

@@ -35,10 +35,10 @@ export function hueOf(s) {
   return h;
 }
 
-/** Dégradé de remplacement quand un morceau n'a pas de pochette. */
+/** Image de remplacement quand un morceau n'a pas de pochette : un dégradé, ou celle du style choisi (--ph0 à --ph7). */
 export function fallbackCover(t) {
   const h = hueOf((t && (t.album || t.title)) || '');
-  return `background-image:linear-gradient(135deg,hsl(${h} 55% 38%),hsl(${(h + 50) % 360} 60% 24%))`;
+  return `background-image:var(--ph${h % 8},linear-gradient(135deg,hsl(${h} 55% 38%),hsl(${(h + 50) % 360} 60% 24%)))`;
 }
 
 /** Empreinte 53 bits (cyrb53), en base 36 : identifiant stable d'un fichier (nom + taille). */
