@@ -8,7 +8,7 @@ const JUNK = /(^|\/)(__MACOSX|\.DS_Store)(\/|$)|(^|\/)\._/;
 
 /** Importe une liste de File. onProgress({done, total, name}). Ne lève pas d'erreur : le bilan est dans le résultat. */
 export async function importFiles(files, onProgress = () => {}) {
-  const res = { added: 0, dup: 0, failed: [], quota: false, lists: { fav: 0, playlists: 0 } };
+  const res = { added: 0, dup: 0, failed: [], quota: false, lists: { fav: 0, playlists: 0 }, lyrics: 0 };
   const jobs = [], jsons = [];
 
   for (const f of files) {
@@ -68,10 +68,28 @@ export async function importFiles(files, onProgress = () => {}) {
       if (d && d.app === 'sonora' && d.kind === 'lists') {
         const r = await applyLists(d);
         res.lists.fav += r.fav; res.lists.playlists += r.playlists;
-      }
+      } else if (d && d.app === 'sonora' && d.kind === 'lyrics') res.lyrics += await applyLyrics(d);
     } catch { /* JSON étranger : ignoré */ }
   }
   return res;
+}
+
+/** Range les paroles envoyées par Sonora PC sur les morceaux (rapprochement par nom de fichier). */
+export async function applyLyrics(d) {
+  const items = d.items && typeof d.items === 'object' ? d.items : {};
+  const text = (v) => (typeof v === 'string' ? v.slice(0, 100000) : '');
+  const touched = [];
+  for (const t of await getAll('tracks')) {
+    const l = Object.prototype.hasOwnProperty.call(items, t.srcName) ? items[t.srcName] : null;
+    if (!l) continue;
+    const rec = { synced: text(l.synced), plain: text(l.plain), source: text(l.source).slice(0, 20), offset: Number(l.offset) || 0 };
+    if (!rec.synced && !rec.plain) continue;
+    if (JSON.stringify(t.lyrics) === JSON.stringify(rec)) continue;
+    t.lyrics = rec;
+    touched.push(t);
+  }
+  if (touched.length) await write(['tracks'], (tx) => { for (const t of touched) tx.objectStore('tracks').put(t); });
+  return touched.length;
 }
 
 /** Applique les favoris et playlists envoyés par Sonora PC (rapprochement par nom de fichier). */

@@ -5,8 +5,9 @@ import * as P from './player.js';
 import { coverUrl, dropCover, clearCovers } from './covers.js';
 import { importFiles } from './importer.js';
 import { initFx, setFx } from './fx.js';
+import { lyricsPanel } from './lyrics.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const ACCENTS = ['#00e5ff', '#ff2bd6', '#ff2a55', '#9d5cff', '#b6ff3c', '#ffb81c', '#3d7bff'];
 // anciennes couleurs (1.0.x) -> équivalents néon ; le violet d'origine devient le cyan par défaut
 const NEON_OF = { '#8b5cf6': '#00e5ff', '#06b6d4': '#00e5ff', '#ec4899': '#ff2bd6', '#ef4444': '#ff2a55', '#f59e0b': '#ffb81c', '#10b981': '#b6ff3c', '#22c55e': '#b6ff3c', '#3b82f6': '#3d7bff' };
@@ -17,8 +18,9 @@ const S = {
   tab: 'songs', stack: [], tabY: {},
   filter: '', sort: 'recent',
   ids: [], src: null,
-  seeking: false, npOpen: false,
+  seeking: false, npOpen: false, lyrOn: false,
 };
+let lyr = null; // panneau de paroles de l'écran de lecture
 
 const SORTS = {
   recent: ['Récents', (a, b) => b.addedAt - a.addedAt],
@@ -308,12 +310,13 @@ function buildPlayerUi() {
   $('#mini').innerHTML = `<div class="mbar"><i id="mini-p"></i></div>${cvHtml({ id: '', cover: false, title: '' }, 'cv').replace('class="cv"', 'class="cv" id="mini-cv"')}<div class="rt" data-act="np-open"><b id="mini-t"></b><span id="mini-a"></span></div><button class="ico-b" data-act="toggle" id="mini-pp" aria-label="Lecture / pause">${icon('play', 24)}</button><button class="ico-b" data-act="next" aria-label="Suivant">${icon('next', 22)}</button>`;
   $('#np').innerHTML = `<div class="np-in">
     <button class="np-x" data-act="np-close" aria-label="Réduire">${icon('down', 26)}</button>
-    <div class="np-stage"><div class="np-cv" id="np-cv"></div></div>
+    <div class="np-stage"><div class="np-cv" id="np-cv"></div><div class="np-lyr" id="np-lyr"></div></div>
     <div class="np-meta"><div class="np-tt"><b id="np-t"></b><span id="np-a"></span></div><button class="ico-b" id="np-fav" data-act="fav-cur" aria-label="Favori">${icon('heart', 24)}</button></div>
     <input type="range" id="np-seek" min="0" max="1000" step="1" value="0" aria-label="Position">
     <div class="np-times"><span id="np-cur">0:00</span><span id="np-dur">0:00</span></div>
     <div class="np-ctl"><button class="ico-b" id="b-shuf" data-act="shuffle" aria-label="Aléatoire">${icon('shuffle', 22)}</button><button class="ico-b" data-act="prev" aria-label="Précédent">${icon('prev', 32)}</button><button class="play" id="np-pp" data-act="toggle" aria-label="Lecture / pause">${icon('play', 32)}</button><button class="ico-b" data-act="next" aria-label="Suivant">${icon('next', 32)}</button><button class="ico-b" id="b-rep" data-act="repeat" aria-label="Répéter">${icon('repeat', 22)}</button></div>
-    <div class="np-ex"><button class="ico-b" data-act="queue" aria-label="File d’attente">${icon('list', 22)}</button><button class="ico-b" id="b-sleep" data-act="sleep" aria-label="Minuterie">${icon('moon', 22)}</button><button class="ico-b" data-act="np-menu" aria-label="Plus">${icon('more', 22)}</button></div></div>`;
+    <div class="np-ex"><button class="ico-b" id="b-lyr" data-act="lyrics" aria-label="Paroles">${icon('lyrics', 22)}</button><button class="ico-b" data-act="queue" aria-label="File d’attente">${icon('list', 22)}</button><button class="ico-b" id="b-sleep" data-act="sleep" aria-label="Minuterie">${icon('moon', 22)}</button><button class="ico-b" data-act="np-menu" aria-label="Plus">${icon('more', 22)}</button></div></div>`;
+  lyr = lyricsPanel($('#np-lyr'));
   const seek = $('#np-seek');
   seek.addEventListener('input', () => { S.seeking = true; const d = curDuration(); $('#np-cur').textContent = fmtTime((seek.value / 1000) * d); seek.style.setProperty('--p', seek.value / 10 + '%'); });
   seek.addEventListener('change', () => { const d = curDuration(); if (d) P.seek((seek.value / 1000) * d); S.seeking = false; });
@@ -334,7 +337,16 @@ async function updateTrackUi() {
   for (const el of [$('#mini-cv'), $('#np-cv')]) { el.style.cssText = fallbackCover(t); }
   const cover = await coverUrl(t.id);
   if (cover && P.Q.cur && P.Q.cur.id === t.id) { $('#mini-cv').style.backgroundImage = `url('${cover}')`; $('#np-cv').style.backgroundImage = `url('${cover}')`; }
-  updateFavUi(); updateStateUi(); updateTimeUi(); highlightPlaying();
+  updateLyrUi(); updateFavUi(); updateStateUi(); updateTimeUi(); highlightPlaying();
+}
+
+// Les paroles prennent la place de la pochette.
+function updateLyrUi() {
+  $('#np').classList.toggle('lyr-on', S.lyrOn);
+  $('#b-lyr').classList.toggle('on', S.lyrOn);
+  $('#b-lyr').setAttribute('aria-pressed', String(S.lyrOn));
+  const t = P.Q.cur && getTrack(P.Q.cur.id);
+  if (S.lyrOn) { lyr.set(t || null); lyr.tick(P.audio.currentTime || P.Q.restoreAt || 0); }
 }
 
 function updateFavUi() { const t = P.Q.cur; $('#np-fav').classList.toggle('fav-on', !!(t && getTrack(t.id) && getTrack(t.id).fav)); }
@@ -355,11 +367,12 @@ function updateTimeUi() {
   const d = curDuration(), t = P.audio.currentTime || (P.Q.restoreAt || 0);
   $('#mini-p').style.width = d ? `${Math.min(100, (t / d) * 100)}%` : '0%';
   if (!S.npOpen) return;
+  if (S.lyrOn) lyr.tick(t);
   $('#np-dur').textContent = d ? fmtTime(d) : '--:--';
   if (!S.seeking) { const v = d ? Math.round((t / d) * 1000) : 0; $('#np-cur').textContent = fmtTime(t); $('#np-seek').value = v; $('#np-seek').style.setProperty('--p', v / 10 + '%'); }
 }
 
-function openNp() { if (!P.Q.cur) return; S.npOpen = true; $('#np').classList.add('open'); updateTimeUi(); }
+function openNp() { if (!P.Q.cur) return; S.npOpen = true; $('#np').classList.add('open'); updateLyrUi(); updateTimeUi(); }
 function closeNp() { S.npOpen = false; $('#np').classList.remove('open'); }
 
 // ====================================================================== actions sur les morceaux
@@ -483,10 +496,11 @@ async function doImport(files) {
   if (res.added) lines.push(`<b>${plural(res.added, 'morceau ajouté', 'morceaux ajoutés')}</b>`);
   if (res.dup) lines.push(`${plural(res.dup, 'morceau déjà présent', 'morceaux déjà présents')} (ignoré${res.dup > 1 ? 's' : ''})`);
   if (res.lists.playlists || res.lists.fav) lines.push(`${plural(res.lists.playlists, 'playlist créée', 'playlists créées')} · ${plural(res.lists.fav, 'favori', 'favoris')}`);
+  if (res.lyrics) lines.push(`Paroles ajoutées à ${plural(res.lyrics, 'morceau', 'morceaux')}`);
   if (res.quota) lines.push('<b>La mémoire de l’iPhone est pleine</b> : l’import s’est arrêté. Libère de la place (ou supprime des morceaux de l’appli) puis réessaie.');
   if (res.failed.length && !res.quota) lines.push(`${plural(res.failed.length, 'fichier ignoré', 'fichiers ignorés')} : ${res.failed.slice(0, 4).map((f) => `${esc(f.name)} (${esc(f.error)})`).join(', ')}${res.failed.length > 4 ? '…' : ''}`);
   if (!lines.length) lines.push('Aucun fichier audio reconnu. Choisis le ZIP envoyé par Sonora PC, ou des fichiers MP3 / M4A / FLAC / WAV.');
-  if (res.failed.length || res.quota || !res.added) {
+  if (res.failed.length || res.quota || (!res.added && !res.lyrics)) {
     const r = openSheet(`<h3>Import terminé</h3>${lines.map((l) => `<p class="sp">${l}</p>`).join('')}<div class="btns"><button class="btn pri" data-v="1">OK</button></div>`);
     r.el.addEventListener('click', (e) => { if (e.target.closest('[data-v]')) r.close(); });
   } else toast(lines.map((l) => l.replace(/<[^>]+>/g, '')).join(' · '), 4500);
@@ -522,6 +536,8 @@ const ACT = {
   },
   'np-open': () => openNp(),
   'np-close': () => closeNp(),
+  lyrics: () => { S.lyrOn = !S.lyrOn; DB.kvSet('lyrics', S.lyrOn); updateLyrUi(); updateTimeUi(); },
+  'ly-line': (el) => { const at = lyr.lineTime(Number(el.dataset.i)); if (at != null) P.seek(at); },
   toggle: () => P.toggle(),
   next: () => { P.unlock(); P.next(false); },
   prev: () => { P.unlock(); P.prev(); },
@@ -637,6 +653,7 @@ async function init() {
   if (NEON_OF[acc]) { acc = NEON_OF[acc]; DB.kvSet('accent', acc).catch(() => {}); }
   setAccent(acc);
   const so = await DB.kvGet('sort', 'recent'); if (SORTS[so]) S.sort = so;
+  S.lyrOn = !!(await DB.kvGet('lyrics', false));
   await P.restore();
   render();
 
