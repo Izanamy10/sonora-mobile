@@ -3,6 +3,7 @@
 import { get, kvGet, kvSet } from './db.js';
 import { coverUrl } from './covers.js';
 import { shuffled } from './util.js';
+import { isZip, repairTrack } from './repair.js';
 
 export const audio = document.createElement('audio');
 audio.preload = 'auto';
@@ -16,6 +17,7 @@ const emit = (n, d) => bus.dispatchEvent(new CustomEvent(n, { detail: d }));
 
 let lookup = () => null;   // id -> fiche du morceau (fournie par l'interface)
 let token = 0;             // annule les chargements obsolètes
+let srcToken = 0;          // chargement auquel appartient la source en cours (une erreur n'est signalée qu'une fois)
 let curUrl = '';
 let prep = null;           // { id, url } : morceau suivant préparé à l'avance
 let unlocked = false;
@@ -28,7 +30,7 @@ export function init(getTrack) {
   audio.addEventListener('pause', () => { emit('state'); setPlaybackState('paused'); saveState(true); });
   audio.addEventListener('ended', onEnded);
   audio.addEventListener('timeupdate', onTime);
-  audio.addEventListener('loadedmetadata', () => { emit('time'); pushPosition(); if (Q.cur && audio.duration && isFinite(audio.duration)) emit('duration', Q.cur); });
+  audio.addEventListener('loadedmetadata', () => { emit('time'); pushPosition(); if (Q.cur && !onSilence() && audio.duration && isFinite(audio.duration)) emit('duration', Q.cur); });
   audio.addEventListener('waiting', () => emit('state'));
   audio.addEventListener('playing', () => emit('state'));
   audio.addEventListener('error', onError);
@@ -135,10 +137,13 @@ export async function playAt(i, { seek = 0, autoplay = true } = {}) {
     try { rec = await get('blobs', id); } catch { /* */ }
     if (my !== token) return false;
     if (!rec || !rec.blob) { emit('toast', `« ${t.title} » est introuvable dans la mémoire de l’appli.`); return skipBad(i); }
-    url = URL.createObjectURL(rec.blob);
+    let blob = rec.blob;
+    try { if (await isZip(blob)) blob = (await repairTrack(t, blob)) || blob; } catch { /* on essaie tel quel */ }
+    if (my !== token) return false;
+    url = URL.createObjectURL(blob);
   }
   const old = curUrl;
-  audio.src = url; curUrl = url;
+  audio.src = url; curUrl = url; srcToken = my;
   if (old && old !== silenceUrl) URL.revokeObjectURL(old);
   Q.i = i; Q.cur = t; Q.restoreAt = 0;
   if (seek > 0) audio.addEventListener('loadedmetadata', () => { try { audio.currentTime = seek; } catch { /* */ } }, { once: true });
@@ -167,7 +172,7 @@ function onPlayFail(i, t) {
 }
 function onError() {
   const t = Q.cur;
-  if (!t || !audio.src || audio.src === silenceUrl) return;
+  if (!t || !audio.src || audio.src === silenceUrl || srcToken !== token) return;
   if (audio.error) { const i = Q.i; emit('toast', `Impossible de lire « ${t.title} » (format non pris en charge par l’iPhone ?).`); skipBad(i); }
 }
 
@@ -265,8 +270,10 @@ async function prepNext(force) {
   prep = mine;
   try {
     const rec = await get('blobs', id);
+    // Un morceau encore à réparer n'est pas préparé : playAt le réparera avant de le lire.
+    const ready = !!(rec && rec.blob) && !(await isZip(rec.blob));
     if (prep !== mine) return;
-    if (rec && rec.blob) mine.url = URL.createObjectURL(rec.blob); else prep = null;
+    if (ready) mine.url = URL.createObjectURL(rec.blob); else prep = null;
   } catch { if (prep === mine) prep = null; }
   if (prep === mine) mine.busy = false;
 }

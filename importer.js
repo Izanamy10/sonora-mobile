@@ -3,6 +3,7 @@ import { readZip, entryBlob } from './zip.js';
 import { readTags, makeCover, AUDIO_EXT, MIME, extOf } from './tags.js';
 import { getAll, write } from './db.js';
 import { hash53, uid } from './util.js';
+import { detach } from './repair.js';
 
 const JUNK = /(^|\/)(__MACOSX|\.DS_Store)(\/|$)|(^|\/)\._/;
 
@@ -40,7 +41,7 @@ export async function importFiles(files, onProgress = () => {}) {
     const id = 't' + hash53(`${j.name}|${j.size}`);
     if (existing.has(id)) { res.dup++; done++; continue; }
     try {
-      const blob = await j.get();
+      const blob = await detach(await j.get()); // jamais une tranche de fichier : voir repair.js
       const tags = await readTags(blob, j.name);
       const cover = await makeCover(tags.picture);
       const rec = {

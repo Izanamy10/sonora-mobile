@@ -4,13 +4,14 @@ import * as DB from './db.js';
 import * as P from './player.js';
 import { coverUrl, dropCover, clearCovers } from './covers.js';
 import { importFiles } from './importer.js';
+import { repairAll } from './repair.js';
 import { initFx, setFx } from './fx.js';
 import { lyricsPanel, hasLyrics } from './lyrics.js';
 import { findLyrics } from './lrclib.js';
 import { SKINS, applySkin, currentSkin } from './skins.js';
 import * as Anim from './anim.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const ACCENTS = ['#00e5ff', '#ff2bd6', '#ff2a55', '#9d5cff', '#b6ff3c', '#ffb81c', '#3d7bff'];
 // anciennes couleurs (1.0.x) -> équivalents néon ; le violet d'origine devient le cyan par défaut
 const NEON_OF = { '#8b5cf6': '#00e5ff', '#06b6d4': '#00e5ff', '#ec4899': '#ff2bd6', '#ef4444': '#ff2a55', '#f59e0b': '#ffb81c', '#10b981': '#b6ff3c', '#22c55e': '#b6ff3c', '#3b82f6': '#3d7bff' };
@@ -667,6 +668,22 @@ function showInstallScreen() {
   el.querySelector('[data-skip]').addEventListener('click', () => { el.classList.add('hide'); sessionStorage.setItem('skipInstall', '1'); });
 }
 
+/** Une seule fois : répare les morceaux que Safari avait mal enregistrés (voir repair.js). */
+async function repairLibrary() {
+  try {
+    if (await DB.kvGet('fixZip', false)) return;
+    const r = await repairAll(() => toast('Réparation de tes morceaux… laisse l’appli ouverte quelques instants.', 6000));
+    if (r.fixed) {
+      await reloadAll();
+      rerender();
+      updateTrackUi();
+      toast(`${plural(r.fixed, 'morceau réparé', 'morceaux réparés')}.`, 6000);
+    }
+    if (r.lost) toast(`${plural(r.lost, 'morceau n’a pas pu être réparé', 'morceaux n’ont pas pu être réparés')} : supprime-le puis réimporte-le.`, 9000);
+    if (!r.errors) await DB.kvSet('fixZip', true); // sinon, nouvel essai au prochain lancement
+  } catch (e) { console.warn('réparation', e); }
+}
+
 async function init() {
   const app = $('#app');
   app.innerHTML = `<main id="scroller"></main><div id="mini" class="mini hide"></div>
@@ -702,6 +719,7 @@ async function init() {
   S.lyrWeb = (await DB.kvGet('lyrWeb', true)) !== false;
   await P.restore();
   render();
+  repairLibrary();
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').then((reg) => {
