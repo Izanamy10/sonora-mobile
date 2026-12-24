@@ -14,10 +14,10 @@ const hasTracks = (c) => c.S.tracks.size > 0;
 export const STEPS = [
   { tab: 'songs', title: 'Sonora sur ton téléphone', text: 'Tu connais déjà Sonora sur ton PC. Voici seulement ce qui change ici : faire venir ta musique, la retrouver et l’écouter.' },
   { tab: 'songs', target: () => $('#scroller [data-act="import"]'), title: 'Importer', text: 'Après l’envoi depuis le PC (QR code, puis « Télécharger la sélection »), touche <b>Importer</b> et choisis le fichier <b>ZIP</b> dans <b>Téléchargements</b>.<br><br>Pochettes, paroles, playlists et favoris arrivent avec les morceaux, qui se lisent ensuite sans Wi-Fi.' },
-  { tab: 'songs', target: () => $('#tabbar'), title: 'Tes rangements', text: '<b>Titres</b> (recherche et tri), <b>Albums</b>, <b>Artistes</b> et <b>Playlists</b>, avec tes <b>Favoris</b>.<br><br>Une playlist créée ici reste sur le téléphone : elle ne retourne pas sur le PC.' },
+  { tab: 'songs', target: () => $('#tabbar'), title: 'Tes rangements', text: '<b>Titres</b> (recherche et tri), <b>Albums</b>, <b>Artistes</b> et <b>Playlists</b>, avec tes <b>Favoris</b>.<br><br>Les playlists du PC se mettent à jour à chaque envoi. Une playlist créée ici reste sur le téléphone.' },
   { tab: 'songs', when: hasTracks, target: () => $('#list .row'), done: (c) => !!c.tapped && !c.tapped.closest('.mb') && !!c.P.Q.cur, title: 'À toi : lance un morceau', text: `Touche ce morceau.<br><br>Au bout de la ligne, ${icon('more', 16)} permet de le lire ensuite, de le mettre dans une playlist ou dans les favoris, ou de le retirer de l’appli.` },
   { tab: 'songs', when: hasTracks, target: (c) => (c.S.npOpen ? $('.np-cv') : c.P.Q.cur ? $('#mini') : null), done: (c) => c.S.npOpen, title: 'À toi : ouvre le lecteur', text: 'Le morceau en cours reste en bas de l’écran. Touche son titre pour l’ouvrir en grand.' },
-  { tab: 'songs', np: true, target: () => $('.np-ex'), title: 'Paroles et options', text: `Sous les boutons de lecture : ${icon('lyrics', 16)} <b>paroles</b>, ${icon('list', 16)} <b>file d’attente</b>, ${icon('moon', 16)} <b>minuterie de sommeil</b> et ${icon('more', 16)}.<br><br>Les paroles viennent du PC ; sinon Sonora les cherche en ligne. La traduction reste sur le PC.` },
+  { tab: 'songs', np: true, target: () => $('.np-ex'), title: 'Paroles et options', text: `Dans le lecteur en grand, sous les boutons de lecture : ${icon('lyrics', 16)} <b>paroles</b>, ${icon('list', 16)} <b>file d’attente</b>, ${icon('moon', 16)} <b>minuterie de sommeil</b> et ${icon('more', 16)}.<br><br>Les paroles viennent du PC ; sinon Sonora les cherche en ligne. Une traduction faite sur le PC les accompagne.` },
   { tab: 'settings', target: () => $('#help-card'), action: { label: 'Voir les questions', act: 'faq' }, title: 'C’est tout !', text: 'Ce tutoriel et les <b>questions fréquentes</b> restent ici, dans <b>Réglages → Aide</b>.<br><br>Un dernier conseil : ne supprime pas l’icône Sonora de l’écran d’accueil, iOS effacerait la musique copiée dans l’appli.' },
 ];
 
@@ -37,7 +37,7 @@ export const FAQ = [
   ['Du téléphone vers le PC', [
     ['Comment envoyer quelque chose au PC ?', 'Par le Wi-Fi, uniquement des <b>captures d’écran</b> d’une liste de musiques : sur le PC, <b>Ajouter → Captures d’écran → Depuis le téléphone</b>, puis scanne le code.'],
     ['Et des fichiers de musique ?', 'Copie-les sur le PC par câble ou iCloud Drive, puis, dans Sonora, <b>Ajouter → Fichiers du PC</b>.'],
-    ['Mes playlists et favoris du téléphone reviennent-ils sur le PC ?', 'Non. Ce que tu crées ou modifies ici reste sur le téléphone.'],
+    ['Mes playlists et favoris du téléphone reviennent-ils sur le PC ?', 'Non. Ce que tu crées ou ajoutes ici reste sur le téléphone. Un morceau retiré ici d’une playlist du PC y revient au prochain envoi.'],
   ]],
   ['Écouter', [
     ['Comment ouvrir la lecture en grand ?', 'Touche le titre dans la barre en bas de l’écran. La flèche en haut la referme.'],
@@ -52,16 +52,16 @@ export const FAQ = [
     ['Comment mettre un morceau en favori ?', 'Touche ♥ en grand, ou ⋯ sur le morceau. Les favoris sont en haut de l’onglet <b>Playlists</b>.'],
     ['Comment créer et remplir une playlist ?', 'Onglet Playlists → <b>Nouvelle</b>. Puis ⋯ sur un morceau → « Ajouter à une playlist ».'],
     ['Comment renommer ou supprimer une playlist ?', 'Ouvre-la, puis ⋯ en haut à droite. Les morceaux restent dans l’appli.'],
-    ['Comment retrouver l’ordre de ma playlist du PC ?', 'L’import ajoute à la fin et ne réordonne rien. Supprime la playlist ici, puis refais un envoi depuis le PC en cochant tous ses morceaux et « Inclure mes playlists et favoris » : elle revient dans l’ordre du PC.'],
-    ['Si je retire un favori ou un morceau sur le PC, disparaît-il ici ?', 'Non. L’import ne fait qu’ajouter : retire-le aussi sur le téléphone.'],
+    ['Les playlists du PC restent-elles à jour ici ?', 'Oui, à chaque envoi avec « Inclure mes playlists et favoris » : noms, ordre, ajouts, retraits et suppressions faits sur le PC arrivent ici. Un seul morceau coché suffit. Ce que tu as créé ou ajouté sur le téléphone est gardé.'],
+    ['Si je retire quelque chose sur le PC, disparaît-il ici ?', 'Un favori retiré, ou un morceau retiré d’une playlist : oui, au prochain envoi avec « Inclure mes playlists et favoris ». Un morceau supprimé sur le PC : non, il reste dans l’appli ; retire-le ici avec ⋯.'],
     ['Comment retrouver un morceau ?', 'Onglet <b>Titres</b> : la recherche porte sur le titre, l’artiste et l’album. À côté, le tri : récents, titre ou artiste.'],
   ]],
   ['Paroles', [
-    ['D’où viennent les paroles ?', 'De ton PC, envoyées avec « Télécharger la sélection » (pas avec le bouton ⬇ d’un seul morceau). Sinon, Sonora les cherche dans la base gratuite LRCLIB quand tu les ouvres.'],
+    ['Comment avoir les paroles sur le téléphone ?', 'Envoie tes morceaux depuis le PC avec « Télécharger la sélection » (pas avec le bouton ⬇ d’un seul morceau) : leurs paroles suivent. Pour les autres, Sonora les cherche en ligne quand tu les ouvres.'],
     ['Des paroles sont fausses ou coupées, que faire ?', 'Corrige-les sur le PC : en lecture en grand, « Paroles… » → « Vérifier avec le son » ou « Transcrire à l’oreille ». Puis renvoie le morceau avec « Télécharger la sélection » : il n’est pas doublé et ses paroles sont remplacées. Celles trouvées en ligne par le téléphone ne sont pas vérifiées.'],
     ['Elles sont en avance ou en retard', 'Sur le PC, utilise « Plus tôt » ou « Plus tard », puis renvoie le morceau.'],
     ['Comment aller à un passage ?', 'Quand les paroles défilent, touche une ligne.'],
-    ['Puis-je les traduire ici ?', 'Non : la traduction se fait et s’affiche sur le PC seulement.'],
+    ['Et la traduction ?', 'Elle se fait sur le PC. Les morceaux <b>déjà traduits là-bas</b> l’emportent avec leurs paroles (« Télécharger la sélection ») ; le bouton <b>Traduction</b>, au-dessus des paroles, l’affiche ou la masque. Traduit après coup ? Renvoie le morceau : il ne sera pas en double.'],
     ['Comment couper la recherche en ligne ?', '<b>Réglages → Paroles → Non</b>.'],
   ]],
   ['Mémoire et mises à jour', [

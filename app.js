@@ -13,7 +13,7 @@ import * as Anim from './anim.js';
 import { faqList } from './help.js';
 import { startTour, offerTour, closeOffer } from './tour.js';
 
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const ACCENTS = ['#00e5ff', '#ff2bd6', '#ff2a55', '#9d5cff', '#b6ff3c', '#ffb81c', '#3d7bff'];
 // anciennes couleurs (1.0.x) -> équivalents néon ; le violet d'origine devient le cyan par défaut
 const NEON_OF = { '#8b5cf6': '#00e5ff', '#06b6d4': '#00e5ff', '#ec4899': '#ff2bd6', '#ef4444': '#ff2a55', '#f59e0b': '#ffb81c', '#10b981': '#b6ff3c', '#22c55e': '#b6ff3c', '#3b82f6': '#3d7bff' };
@@ -24,7 +24,7 @@ const S = {
   tab: 'songs', stack: [], tabY: {},
   filter: '', sort: 'recent',
   ids: [], src: null,
-  seeking: false, npOpen: false, lyrOn: false, lyrWeb: true,
+  seeking: false, npOpen: false, lyrOn: false, lyrWeb: true, lyrTr: true,
   faqQ: '', faqOpen: new Set(), // questions fréquentes : recherche en cours et réponses dépliées
 };
 const searching = new Set(); // morceaux dont on cherche les paroles
@@ -34,7 +34,7 @@ let lyr = null; // panneau de paroles de l'écran de lecture
 const SORTS = {
   recent: ['Récents', (a, b) => b.addedAt - a.addedAt],
   title: ['Titre', (a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base', numeric: true })],
-  artist: ['Artiste', (a, b) => a.artist.localeCompare(b.artist, 'fr', { sensitivity: 'base' }) || a.album.localeCompare(b.album, 'fr', { sensitivity: 'base' }) || (a.track || 1e6) - (b.track || 1e6) || a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' })],
+  artist: ['Artiste', (a, b) => a.artist.localeCompare(b.artist, 'fr', { sensitivity: 'base' }) || a.album.localeCompare(b.album, 'fr') || (a.track || 0) - (b.track || 0)],
 };
 
 const tracksArr = () => [...S.tracks.values()];
@@ -109,6 +109,8 @@ const cvHtml = (t, cls = 'cv') => `<div class="${cls}" data-cv="${esc(t.id)}" da
 // ====================================================================== données
 async function reloadAll() {
   const [ts, pls] = await Promise.all([DB.getAll('tracks'), DB.getAll('playlists')]);
+  // ordre de base : celui de la bibliothèque du PC (les morceaux venus d'ailleurs à la suite) ; les tris égaux le gardent
+  ts.sort((a, b) => (a.pos ?? 1e9) - (b.pos ?? 1e9) || a.addedAt - b.addedAt);
   S.tracks = new Map(ts.map((t) => [t.id, t]));
   S.playlists = pls.sort((a, b) => a.createdAt - b.createdAt);
 }
@@ -121,7 +123,7 @@ function groupBy(list, keyFn, mk) {
 }
 const albums = () => groupBy(tracksArr(), albumKey, (t, k) => ({ key: k, album: t.album || 'Sans album', artist: t.artist, tracks: [], cover: null }));
 const artists = () => groupBy(tracksArr(), (t) => norm(t.artist), (t, k) => ({ key: k, artist: t.artist, tracks: [], cover: null }));
-const byAlbumOrder = (a, b) => (a.track || 1e6) - (b.track || 1e6) || a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' });
+const byAlbumOrder = (a, b) => (a.track || 999) - (b.track || 999) || a.title.localeCompare(b.title, 'fr', { numeric: true });
 const totalDur = (list) => list.reduce((a, t) => a + (t.duration || 0), 0);
 const fmtLong = (s) => { s = Math.round(s); if (s < 60) return `${s} s`; const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`; };
 const plural = (n, a, b) => `${n} ${n > 1 ? b : a}`;
@@ -225,7 +227,7 @@ const VIEWS = {
   artist(v) {
     const g = artists().find((x) => x.key === v.key);
     if (!g) return { html: subHeader('Artistes') + '<p class="none">Artiste introuvable.</p>' };
-    const list = [...g.tracks].sort((a, b) => a.album.localeCompare(b.album, 'fr', { sensitivity: 'base' }) || byAlbumOrder(a, b));
+    const list = [...g.tracks].sort((a, b) => (a.album || '~').localeCompare(b.album || '~', 'fr', { sensitivity: 'base' }) || (a.track || 0) - (b.track || 0));
     setSrc(() => list.map((t) => t.id));
     return {
       html: subHeader('Artistes') + `<div class="det">${cvHtml(g.cover || list[0], 'cv big round')}<h2>${esc(g.artist)}</h2><p>${plural(list.length, 'titre', 'titres')}${totalDur(list) ? ' · ' + fmtLong(totalDur(list)) : ''}</p></div>${playBtns}<div id="list"></div>`,
@@ -234,7 +236,7 @@ const VIEWS = {
   },
 
   fav() {
-    setSrc(() => tracksArr().filter((t) => t.fav).sort(SORTS.recent[1]).map((t) => t.id), { empty: 'Touche ♥ sur un morceau pour le retrouver ici.' });
+    setSrc(() => tracksArr().filter((t) => t.fav).map((t) => t.id), { empty: 'Touche ♥ sur un morceau pour le retrouver ici.' });
     return { html: subHeader('Playlists') + `<div class="det"><div class="cv big ico fav">${icon('heart', 44)}</div><h2>Favoris</h2></div>${playBtns}<div id="list"></div>`, after: paintList };
   },
 
@@ -272,7 +274,7 @@ const VIEWS = {
         <div class="fxr"><span>Effets visuels</span><div class="seg">${FX_LEVELS.map(([v, l]) => `<button class="${(document.documentElement.dataset.fx || 'full') === v ? 'on' : ''}" data-act="fx" data-v="${v}">${l}</button>`).join('')}</div>
         <p class="sp">${currentSkin() === 'glitch' ? 'Parasites, secousses et titres dédoublés.' : 'Les animations du style.'} « Réduits » ou « Aucun » économisent la batterie.</p></div></div>
       <div class="card-set"><h3>Paroles</h3><div class="seg">${[[1, 'Chercher en ligne'], [0, 'Non']].map(([v, l]) => `<button class="${S.lyrWeb === !!v ? 'on' : ''}" data-act="lyr-web" data-v="${v}">${l}</button>`).join('')}</div>
-        <p class="sp">Quand tu ouvres les paroles d’un morceau qui n’en a pas, son titre et son artiste sont envoyés à la base gratuite LRCLIB.</p></div>
+        <p class="sp">Quand tu ouvres les paroles d’un morceau qui n’en a pas, son titre et son artiste sont envoyés à un service de paroles en ligne.</p></div>
       <div class="card-set"><h3>Données</h3><button class="btn danger" data-act="wipe">${icon('trash', 16)} Supprimer toute la musique de l’appli</button></div>
       <div class="card-set"><h3>À propos</h3><div class="kv"><span>Sonora Mobile</span><b>${VERSION}</b></div>
         <button class="btn" data-act="check-update">${icon('refresh', 16)} Rechercher une mise à jour</button><p class="sp" id="upd"></p></div>`,
@@ -380,7 +382,7 @@ function showLyrics(force = false) {
   const t = P.Q.cur && getTrack(P.Q.cur.id);
   if (!t) { lyr.set(null); return; }
   if (!hasLyrics(t) && !searching.has(t.id) && S.npOpen && (force || (S.lyrWeb && !t.lyrMiss))) searchLyrics(t);
-  lyr.set(t, searching.has(t.id) ? 'searching' : !S.lyrWeb && !t.lyrMiss ? 'off' : 'none');
+  lyr.set(t, searching.has(t.id) ? 'searching' : !S.lyrWeb && !t.lyrMiss ? 'off' : 'none', S.lyrTr);
   lyr.tick(P.audio.currentTime || P.Q.restoreAt || 0);
 }
 
@@ -605,6 +607,7 @@ const ACT = {
   'np-close': () => closeNp(),
   lyrics: () => { S.lyrOn = !S.lyrOn; DB.kvSet('lyrics', S.lyrOn); updateLyrUi(); updateTimeUi(); },
   'ly-search': () => showLyrics(true),
+  'ly-tr': () => { S.lyrTr = !S.lyrTr; DB.kvSet('lyrTr', S.lyrTr); showLyrics(); },
   'lyr-web': (el) => { S.lyrWeb = el.dataset.v === '1'; DB.kvSet('lyrWeb', S.lyrWeb); $$('.seg button[data-act="lyr-web"]').forEach((b) => b.classList.toggle('on', b === el)); },
   skin: (el) => { applySkin(el.dataset.v); setAccent(document.documentElement.dataset.accent || ACCENTS[0]); Anim.decorate(); rerender(); Anim.page(); },
   'ly-line': (el) => { const at = lyr.lineTime(Number(el.dataset.i)); if (at != null) P.seek(at); },
@@ -627,7 +630,7 @@ const ACT = {
     else if (r === 'album') { closeNp(); S.tab = 'albums'; S.stack = []; push({ name: 'album', key: albumKey(t) }); }
     else if (r === 'artist') { closeNp(); S.tab = 'artists'; S.stack = []; push({ name: 'artist', key: norm(t.artist) }); }
   },
-  fx: (el) => { setFx(el.dataset.v); $$('.seg button[data-act="fx"]').forEach((b) => b.classList.toggle('on', b === el)); },
+  fx: (el) => { setFx(el.dataset.v); Anim.decorate(); $$('.seg button[data-act="fx"]').forEach((b) => b.classList.toggle('on', b === el)); },
   accent: (el) => { setAccent(el.dataset.c); DB.kvSet('accent', el.dataset.c); $$('.swb').forEach((b) => b.classList.toggle('on', b === el)); },
   wipe: async () => {
     if (!await confirmSheet('Tout supprimer ?', 'Toute la musique, les playlists et les favoris de Sonora Mobile seront effacés de cet iPhone. Les fichiers d’origine ne sont pas touchés.', 'Tout supprimer', true)) return;
@@ -750,6 +753,7 @@ async function init() {
   const so = await DB.kvGet('sort', 'recent'); if (SORTS[so]) S.sort = so;
   S.lyrOn = !!(await DB.kvGet('lyrics', false));
   S.lyrWeb = (await DB.kvGet('lyrWeb', true)) !== false;
+  S.lyrTr = (await DB.kvGet('lyrTr', true)) !== false;
   await P.restore();
   render();
   repairLibrary();

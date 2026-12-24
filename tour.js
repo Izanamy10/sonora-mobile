@@ -149,6 +149,12 @@ function place(el) {
   if (key === run.layout) return;
   run.layout = key;
 
+  // téléphone couché, ni place au-dessus ni au-dessous : la bulle va à droite et le cadre s'arrête avant elle
+  const side = !!r && W > H && ch > bottom - r.b - GAP && ch > r.t - GAP - top;
+  const cw = Math.min(380, Math.round(W / 2));
+  if (side) r.r = Math.max(r.l + 8, Math.min(r.r, W - cw - 12 - GAP));
+  Object.assign(card.style, side ? { left: 'auto', right: 'calc(env(safe-area-inset-right, 0px) + 12px)', width: `${cw}px`, margin: '0' } : { left: '', right: '', width: '', margin: '' });
+
   const [up, down, left, right] = run.root.querySelectorAll('.tour-shade');
   const hole = run.root.querySelector('.tour-hole'), lock = run.root.querySelector('.tour-lock');
   if (!r) {
@@ -162,7 +168,7 @@ function place(el) {
 
   // la bulle : sous l'élément, sinon au-dessus ; à l'étroit, elle prend le plus grand côté et son texte défile
   let y, max = bottom - top;
-  if (!r) y = (H - ch) / 2;
+  if (!r || side) y = (H - ch) / 2;
   else {
     const below = bottom - r.b - GAP, above = r.t - GAP - top;
     if (ch <= below) y = r.b + GAP;

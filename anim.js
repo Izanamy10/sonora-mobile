@@ -54,30 +54,6 @@ function word(text, x, y, style = {}) {
   const e = once('mx-word', '', { ...at(x, y), ...style }, [{ transform: 'translate(-50%,-50%) scale(.2) rotate(-25deg)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.15) rotate(-8deg)', opacity: 1, offset: .2 }, { transform: 'translate(-50%,-50%) scale(1) rotate(-10deg)', opacity: 1, offset: .75 }, { transform: 'translate(-50%,-90%) scale(1) rotate(-10deg)', opacity: 0 }], { duration: 1100 });
   e.textContent = text;
 }
-let sayEl = null, sayTimer = 0;
-function say(text) {
-  sayEl?.remove();
-  clearInterval(sayTimer);
-  const e = once(npOpen() ? 'ph-say haut' : 'ph-say', '', {}, [{ opacity: 1 }, { opacity: 1, offset: .85 }, { opacity: 0 }], { duration: 2400 });
-  sayEl = e;
-  let i = 0;
-  sayTimer = setInterval(() => { e.textContent = `${text.slice(0, ++i)}▌`; if (i >= text.length) clearInterval(sayTimer); }, 22);
-}
-const NOISE = '!<>-_\\/[]{}=+*^?#%&01';
-function scramble(el, ms) {
-  if (!el) return;
-  const final = el.textContent, t0 = performance.now();
-  let shown = final;
-  const step = () => {
-    if (el.textContent !== shown) return; // le titre a changé entre-temps
-    const k = Math.floor(clamp((performance.now() - t0) / ms) * final.length);
-    shown = final.slice(0, k) + [...final.slice(k)].map((c) => (c === ' ' ? ' ' : NOISE[(Math.random() * NOISE.length) | 0])).join('');
-    el.textContent = shown;
-    if (k < final.length) setTimeout(step, 34);
-  };
-  step();
-}
-
 /* ---------------------------------------------------------------- décors posés quand on choisit un style */
 const LEAF = 'M0 0C9-15 28-17 42-2 29 11 9 13 0 0Z';
 const palm = 'M-4 0C6-60 10-120 30-178l8 3C22-118 18-60 14 0zM34-176c-30-30-70-26-92 2 30-12 58-8 80 4-34-2-62 20-68 52 20-28 46-40 74-44-22 14-34 40-30 66 8-30 22-50 42-62 4 26 16 42 34 52-8-24-10-44-4-62 16 6 32 22 36 42 10-30-6-56-34-62 24-12 50-6 66 10-12-34-58-42-84-14 6-22 24-36 46-40-30-14-62 6-66 56z';
@@ -120,12 +96,12 @@ const DECOR = {
   aurore(art, np) { add(np, 'au-sky', '<i></i><i></i><i></i>', np.firstChild); },
   ampli(art) { add(art.parentElement, 'am-vu', vu() + vu()); },
   citypop(art, np) { add(np, 'cp-scene', sunset(), np.firstChild); },
-  phosphore(art, np) {
-    add(np, 'ph-roll');
-    add($('.np-tt', np), 'ph-spec');
-  },
   galerie(art, np) { add(np, 'ga-beam', '', np.firstChild); },
   herbier(art) { add(art, 'hb-wreath', wreath()); },
+  sakura(art) {
+    add(art, 'sa-moon', '', art.firstChild);
+    for (const side of ['bas', 'haut']) add(art, `sa-spray ${side}`, '<img src="sakura/sprig.svg" alt="">');
+  },
   glitch() {},
 };
 export function decorate() {
@@ -133,18 +109,11 @@ export function decorate() {
   layer?.replaceChildren();
   const art = $('#np-art'), np = $('#np');
   if (art && np && DECOR[skin()]) DECOR[skin()](art, np);
-  spec(true); needles(true);
+  needles(true);
 }
 
 /* ---------------------------------------------------------------- ce qui suit le rythme (seulement écran de lecture ouvert) */
 const level = (t, k = 0) => clamp(.3 + .42 * Math.max(0, Math.sin(t / 159 + k * .4)) ** 3 + .17 * Math.sin(t / 97 + k * 2.3) + .12 * Math.sin(t / 53 + k * 5.1));
-const BARS = '▁▂▃▄▅▆▇█';
-function spec(rest) {
-  const e = $('.ph-spec');
-  if (!e) return;
-  const t = performance.now();
-  e.textContent = Array.from({ length: 22 }, (_, i) => (rest ? BARS[0] : BARS[Math.min(7, Math.floor(level(t, i * 1.3) * (1 - i / 44) * 8))])).join('');
-}
 const angle = [-42, -42];
 let boost = 0;
 function needles(rest) {
@@ -156,12 +125,11 @@ function needles(rest) {
     n.style.transform = `rotate(${angle[i].toFixed(1)}deg)`;
   });
 }
-let raf = 0, specT = 0;
-const wantsBeat = () => lively() && npOpen() && !lyrOn() && isPlaying() && (skin() === 'ampli' || skin() === 'phosphore');
-function beat(t) {
-  if (!wantsBeat()) { raf = 0; needles(true); spec(true); return; }
-  if (skin() === 'ampli') needles(false);
-  else if (t - specT > 90) { specT = t; spec(false); }
+let raf = 0;
+const wantsBeat = () => lively() && npOpen() && !lyrOn() && isPlaying() && skin() === 'ampli';
+function beat() {
+  if (!wantsBeat()) { raf = 0; needles(true); return; }
+  needles(false);
   raf = requestAnimationFrame(beat);
 }
 function wake() { if (!raf && wantsBeat()) raf = requestAnimationFrame(beat); }
@@ -173,6 +141,32 @@ function fall() {
   const sway = rnd(20, 50), drift = rnd(-100, 40), h = innerHeight - 120;
   once('', `<svg viewBox="-2 -16 46 32" width="${size}" height="${size * .7}"><path d="${LEAF}" fill="${color}"/></svg>`, at(rnd(60, innerWidth - 40), -24),
     [0, .25, .5, .75, 1].map((k, i) => ({ transform: `translate(${drift * k + (i % 2 ? sway : -sway / 3)}px,${k * h}px) rotate(${(i % 2 ? 40 : -35) + k * 160}deg)`, opacity: k === 1 ? 0 : .85, offset: k })), { duration: rnd(6000, 9000), easing: 'ease-in-out' });
+}
+
+/* ---------------------------------------------------------------- sous le cerisier (Sakura) */
+const PETAL = 'M0 0C-12-6-30-24-27-40C-25-51-14-55-7-50L0-43L7-50C14-55 25-51 27-40C30-24 12-6 0 0Z';
+const PINKS = ['#f6a9c2', '#fbc9d8', '#e9799f', '#fff1f5'];
+/** Un pétale qui descend en tournoyant jusqu'au-dessus de la barre du bas. */
+function petal() {
+  if (skin() !== 'sakura' || !lively() || (npOpen() && lyrOn()) || $('#sheets')?.childElementCount) return;
+  if (document.getElementsByClassName('sa-petal').length >= 24) return; // même en enchaînant les morceaux, jamais un rideau de pétales
+  const z = rnd(.4, 1), size = 9 + z * 12, h = innerHeight - 120, drift = rnd(-150, -10), phase = rnd(0, 6.3), turn = rnd(-320, 320), a0 = rnd(0, 360);
+  const frames = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+    const k = i / 6;
+    return { transform: `translate(${(drift * k + Math.sin(k * 9 + phase) * 16).toFixed(1)}px, ${(h * k).toFixed(1)}px) rotate(${(a0 + turn * k).toFixed(0)}deg) scaleX(${Math.max(.2, Math.abs(Math.cos(k * 8 + phase))).toFixed(2)})`, opacity: i === 0 || i === 6 ? 0 : (npOpen() ? .6 : .5 + z * .45), offset: k };
+  });
+  once('sa-petal', `<svg viewBox="-32 -56 64 57" width="${size.toFixed(1)}" height="${size.toFixed(1)}"><path d="${PETAL}" fill="${PINKS[(Math.random() * PINKS.length) | 0]}" stroke="rgba(196,70,115,.45)" stroke-width="2"/></svg>`,
+    at(rnd(innerWidth * .15, innerWidth + 70), -20), frames, { duration: rnd(10000, 7000) * (1.35 - z * .35), easing: 'linear' });
+}
+const flurry = (n, step = 110) => { for (let i = 0; i < n; i++) setTimeout(petal, i * step); };
+/** Une fleur qui s'ouvre, tourne et s'efface. */
+function blossom(x, y, r, hold = 1600) {
+  let lines = '';
+  for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2; lines += `M0 0L${(Math.cos(a) * 19).toFixed(1)} ${(Math.sin(a) * 19).toFixed(1)}`; }
+  const petals = [0, 72, 144, 216, 288].map((a, i) => `<g transform="rotate(${a})"><path d="${PETAL}" fill="${i % 2 ? '#fbd0dd' : '#f7b0c7'}" stroke="#d96a93" stroke-width="1.6"/></g>`).join('');
+  const f = once('sa-bloom', `<svg viewBox="-60 -60 120 120" width="${r * 2.4}" height="${r * 2.4}">${petals}<path d="${lines}" stroke="#b83b66" stroke-width="2.4" stroke-linecap="round"/><circle r="7" fill="#d99b38"/></svg>`,
+    at(x, y), [{ transform: 'translate(-50%,-50%) rotate(0deg)', opacity: 1 }, { transform: 'translate(-50%,-50%) rotate(30deg)', opacity: 1, offset: .72 }, { transform: 'translate(-50%,-50%) rotate(44deg) scale(1.12)', opacity: 0 }], { duration: hold });
+  stagger($$('g > path', f), [{ transform: 'scale(.1)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 520, easing: 'cubic-bezier(.3,1.5,.5,1)' }, 55);
 }
 
 /* ---------------------------------------------------------------- arrivée sur une page */
@@ -199,12 +193,6 @@ const PAGE = {
     play(h, [{ transform: 'translateX(-60px)', opacity: 0 }, { transform: 'translateX(8px)', opacity: 1, offset: .7 }, { transform: 'none', opacity: 1 }], { duration: 640, easing: EASE });
     stagger(items, [{ transform: 'translateX(90px)', opacity: 0 }, { transform: 'translateX(-6px)', opacity: 1, offset: .75 }, { transform: 'translateX(0)', opacity: 1 }], { duration: 460 }, 45, 150);
   },
-  phosphore(h, items) {
-    say(`> ls ./${(h?.textContent || 'musique').trim().toLowerCase().replace(/\s+/g, '_').slice(0, 20)}`);
-    play($('#scroller'), [{ filter: 'brightness(3)', clipPath: 'inset(49.6% 0 49.6% 0)' }, { filter: 'brightness(1.8)', clipPath: 'inset(0 0 0 0)', offset: .5 }, { filter: 'brightness(1)', clipPath: 'inset(0 0 0 0)' }], { duration: 360 });
-    play(h, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], { duration: 500, delay: 250, fill: 'backwards', easing: 'steps(10, end)' });
-    stagger(items, [{ opacity: 0 }, { opacity: 1 }], { duration: 1, easing: 'linear' }, 70, 500);
-  },
   galerie(h, items) {
     play(h, [{ opacity: 0, letterSpacing: '.18em' }, { opacity: 1, letterSpacing: '-.01em' }], { duration: 1100, easing: EASE });
     stagger(items, [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'none' }], { duration: 800 }, 90, 250);
@@ -214,6 +202,11 @@ const PAGE = {
     play(h, [{ transform: 'translateY(26px) scaleY(.2)', opacity: 0 }, { transform: 'translateY(-4px) scaleY(1.08)', opacity: 1, offset: .7 }, { transform: 'none', opacity: 1 }], { duration: 620, easing: EASE });
     stagger(items, [{ transform: 'translateY(34px) scale(.92)', opacity: 0 }, { transform: 'translateY(-4px) scale(1.012)', opacity: 1, offset: .68 }, { transform: 'translateY(0) scale(1)', opacity: 1 }], { duration: 600 }, 65, 150);
     for (let i = 0; i < 3; i++) setTimeout(fall, i * 220);
+  },
+  sakura(h, items) {
+    play(h, [{ opacity: 0, filter: 'blur(6px)', transform: 'translate(14px,-16px) rotate(5deg)' }, { opacity: 1, filter: 'blur(0px)', transform: 'translate(0,0) rotate(0deg)' }], { duration: 720, easing: EASE });
+    stagger(items, [{ opacity: 0, transform: 'translate(40px,-18px) rotate(2.2deg)' }, { opacity: 1, transform: 'translate(-4px,2px) rotate(-.3deg)', offset: .7 }, { opacity: 1, transform: 'translate(0,0) rotate(0deg)' }], { duration: 720 }, 60, 140);
+    flurry(4, 130);
   },
 };
 export function page() {
@@ -263,12 +256,6 @@ const TRACK = {
     if (cov) setTimeout(() => { if (!cov.isConnected) return; const [x, y] = mid(cov); burst(x, y, 7, 'cp-bit', (e) => { e.textContent = '✦'; e.style.color = ['#e2457c', '#0f9d9a', '#ffb36b'][(Math.random() * 3) | 0]; e.style.fontSize = `${rnd(12, 24)}px`; }, { dist: [30, big ? 170 : 50], gravity: 0 }); }, 300);
     fadeUp();
   },
-  phosphore(cov) {
-    const [t, a] = meta();
-    scramble(t, 620); scramble(a, 800);
-    play(cov, [{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0% 0)' }], { duration: 700, easing: 'steps(14, end)' });
-    say(`> lecture : ${(Q.cur?.title || '').toLowerCase().slice(0, 24)} [ok]`);
-  },
   galerie(cov, big) {
     play(cov, [{ filter: 'brightness(.1)' }, { filter: 'brightness(.1)', offset: .15 }, { filter: 'brightness(1.3)', offset: .55 }, { filter: 'brightness(1)' }], { duration: 1500 });
     stagger(meta().filter(Boolean), [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 800 }, 160, 350);
@@ -284,6 +271,12 @@ const TRACK = {
     if (cov) { const [x, y] = mid(cov); bloom(x, y, big ? 60 : 22, 10, 1500); }
     play(cov, [{ scale: '1' }, { scale: '.5', offset: .25 }, { scale: '1.1', offset: .65 }, { scale: '1' }], { duration: 760 });
     if (big) stagger($$('.hb-wreath path'), [{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 420, easing: 'cubic-bezier(.3,1.6,.5,1)' }, 18, 150);
+    fadeUp();
+  },
+  sakura(cov, big) {
+    if (cov) { const [x, y] = mid(cov); blossom(x, y, big ? 72 : 24, big ? 1600 : 1300); }
+    play(cov, [{ scale: '1', rotate: '0deg' }, { scale: '.5', rotate: '-40deg', offset: .3 }, { scale: '1.1', rotate: '8deg', offset: .7 }, { scale: '1', rotate: '0deg' }], { duration: 760 });
+    flurry(big ? 9 : 5, 90);
     fadeUp();
   },
 };
@@ -330,10 +323,6 @@ const LIKE = {
   citypop(x, y) {
     burst(x, y, 18, 'cp-bit', (e, i) => { e.textContent = i % 3 === 0 ? '♥' : '✦'; e.style.color = ['#e2457c', '#0f9d9a', '#ffb36b', '#7b5cff'][i % 4]; e.style.fontSize = `${rnd(18, 32)}px`; }, { dist: [30, 100], dur: [900, 1500], gravity: -80 });
   },
-  phosphore(x, y) {
-    say('> ajouté aux favoris  <3  [ok]');
-    burst(x, y, 12, 'ph-bit', (e, i) => { e.textContent = ['<3', '+', '*', '<3', '1'][i % 5]; }, { dist: [30, 90], dur: [600, 1000], gravity: 40 });
-  },
   galerie(x, y) {
     ring('ga-ring', x, y, 2.6); ring('ga-ring', x, y, 3.8, 160);
     burst(x, y, 20, 'ga-flake', () => {}, { dist: [30, 100], dur: [1100, 2000], gravity: 70 });
@@ -341,6 +330,18 @@ const LIKE = {
   herbier(x, y) {
     bloom(x, y, 19, 7);
     burst(x, y, 16, 'hb-petal', (e, i) => { e.style.background = ['#c8704a', '#e39a74', '#f0c4a8', '#d9b36c'][i % 4]; }, { dist: [40, 100], dur: [1000, 1800], gravity: 90 });
+  },
+  sakura(x, y) {
+    // sceau « j'aime », comme au bas d'une estampe
+    once('sa-hanko', '<b>好き</b><i>♥</i>', at(clamp(x - 62, 48, innerWidth - 48), clamp(y - 24, 90, innerHeight - 90)), [
+      { transform: 'translate(-50%,-50%) scale(2.3) rotate(-18deg)', opacity: 0 },
+      { transform: 'translate(-50%,-50%) scale(.9) rotate(-7deg)', opacity: 1, offset: .15 },
+      { transform: 'translate(-50%,-50%) scale(1) rotate(-6deg)', opacity: 1, offset: .24 },
+      { transform: 'translate(-50%,-50%) scale(1) rotate(-6deg)', opacity: 1, offset: .8 },
+      { transform: 'translate(-50%,-90%) scale(.96) rotate(-6deg)', opacity: 0 },
+    ], { duration: 1600 });
+    blossom(x, y, 21, 1300);
+    burst(x, y, 16, 'sa-bit', (e, i) => { e.style.background = PINKS[i % PINKS.length]; }, { dist: [36, 100], dur: [1000, 1800], gravity: 80 });
   },
 };
 export function like(el) {
@@ -359,10 +360,14 @@ export function np(open) {
   else if (s === 'aurore') stagger([cov, $('#np-t'), $('#np-a')], [{ opacity: 0, filter: 'blur(20px)', transform: 'translateY(24px)' }, { opacity: 1, filter: 'blur(0px)', transform: 'translateY(0)' }], { duration: 750 }, 120, 100);
   else if (s === 'ampli') stagger($$('.am-vu svg'), [{ opacity: 0, filter: 'brightness(.2)' }, { opacity: 1, filter: 'brightness(1.5)', offset: .6 }, { opacity: 1, filter: 'brightness(1)' }], { duration: 900 }, 160, 250);
   else if (s === 'citypop') play($('#np-art'), [{ transform: 'translateY(60px) rotate(-7deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 800, fill: 'backwards', easing: EASE });
-  else if (s === 'phosphore') play(cov, [{ clipPath: 'inset(0 0 100% 0)' }, { clipPath: 'inset(0 0 0% 0)' }], { duration: 800, delay: 150, fill: 'backwards', easing: 'steps(14, end)' });
   else if (s === 'galerie') play($('#np-art'), [{ filter: 'brightness(.1)' }, { filter: 'brightness(.1)', offset: .2 }, { filter: 'brightness(1.3)', offset: .55 }, { filter: 'brightness(1)' }], { duration: 1600 });
   else if (s === 'herbier') stagger($$('.hb-wreath path'), [{ transform: 'scale(0)' }, { transform: 'scale(1)' }], { duration: 480, easing: 'cubic-bezier(.3,1.6,.5,1)' }, 26, 250);
   else if (s === 'mixtape') play($('#np-art'), [{ transform: 'translateY(40px) rotate(4deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 600, delay: 100, fill: 'backwards', easing: EASE });
+  else if (s === 'sakura') {
+    play($('.sa-moon'), [{ opacity: 0, scale: '.7' }, { opacity: 1, scale: '1' }], { duration: 1100, fill: 'backwards', easing: EASE });
+    stagger($$('.sa-spray'), [{ opacity: 0, scale: '.3' }, { opacity: 1, scale: '1' }], { duration: 760, easing: 'cubic-bezier(.3,1.4,.5,1)' }, 160, 220);
+    flurry(5, 160);
+  }
 }
 
 export function initAnim() {
@@ -370,5 +375,6 @@ export function initAnim() {
   bus.addEventListener('time', wake);
   document.addEventListener('visibilitychange', () => { if (document.hidden) layer?.replaceChildren(); else wake(); });
   setInterval(fall, 2600);
+  setInterval(() => { if (Math.random() < (isPlaying() ? 1 : .4)) petal(); }, 650); // les pétales tombent même en pause, plus rares
   decorate();
 }

@@ -7,9 +7,9 @@ export const SKINS = [
   { id: 'aurore', name: 'Aurore', desc: 'Verre et lumières', top: '#0a0b1e', bg: '#0a0b1e', fg: '#f4f3ff', pal: ['#2a2260', '#7b5cff', '#2fd3c9', '#ff6fb1', '#ffb86b'], kind: 'orb' },
   { id: 'ampli', name: 'Ampli 74', desc: 'Bois et vumètres', top: '#4a2a15', bg: '#d9d7d2', fg: '#2a2018', pal: ['#2a2018', '#e8943a', '#f6e3b0', '#8c3b22', '#3f5a4a'] },
   { id: 'citypop', name: 'City Pop', desc: 'Coucher de soleil', top: '#2b1e63', bg: '#2b1e63', fg: '#ffffff', pal: ['#ff7a9c', '#ffe3c2', '#0f9d9a', '#3b2a78', '#ffb36b'] },
-  { id: 'phosphore', name: 'Phosphore', desc: 'Écran vert', top: '#050e08', bg: '#06130a', fg: '#63f58f', pal: ['#07170d', '#63f58f', '#2e8b53', '#ffc857', '#0e2b19'], kind: 'pixel' },
   { id: 'galerie', name: 'Galerie', desc: 'Noir, ivoire et or', top: '#15120e', bg: '#1a1611', fg: '#efe8da', pal: ['#2b3a3a', '#c8a45d', '#7a3b2e', '#e6dcc6', '#1d2435'] },
   { id: 'herbier', name: 'Herbier', desc: 'Vert et feuillages', top: '#2c4636', bg: '#e9ecdf', fg: '#24372b', pal: ['#c8704a', '#f7f2e6', '#2c4636', '#d9b36c', '#9db09a'] },
+  { id: 'sakura', name: 'Sakura', desc: 'Cerisier en fleurs', top: '#52213d', bg: '#fde4ec', fg: '#45152d', pal: ['#f6b8cd', '#fff4f7', '#d9537e', '#8e2f55', '#fbd6e1'], kind: 'bloom' },
 ];
 export const skinOf = (id) => SKINS.find((x) => x.id === id) || SKINS[0];
 export const currentSkin = () => document.documentElement.dataset.skin || 'glitch';
@@ -20,12 +20,10 @@ function placeholder(i, { pal, kind }) {
   let body;
   if (kind === 'orb') {
     body = `<defs><radialGradient id="a" cx=".3" cy=".25" r=".8"><stop offset="0" stop-color="${b}"/><stop offset="1" stop-color="${b}" stop-opacity="0"/></radialGradient><radialGradient id="b" cx=".8" cy=".8" r=".75"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs><rect width="100" height="100" fill="${a}"/><rect width="100" height="100" fill="url(#a)"/><rect width="100" height="100" fill="url(#b)"/><circle cx="${40 + (i * 13) % 30}" cy="${45 + (i * 7) % 20}" r="18" fill="#fff" opacity=".22"/>`;
-  } else if (kind === 'pixel') {
-    body = `<rect width="100" height="100" fill="${a}"/>`;
-    for (let y = 0; y < 6; y++) for (let x = 0; x < 6; x++) {
-      const v = (x * 7 + y * 11 + i * 5 + x * y * 3) % 7;
-      if (v < 3) body += `<rect x="${x * 16 + 2}" y="${y * 16 + 2}" width="15" height="15" fill="${v === 0 ? b : v === 1 ? c : d}"/>`;
-    }
+  } else if (kind === 'bloom') {
+    const petal = 'M0 0C-12-6-30-24-27-40C-25-51-14-55-7-50L0-43L7-50C14-55 25-51 27-40C30-24 12-6 0 0Z';
+    const flower = (x, y, k, color, turn) => `<g transform="translate(${x} ${y}) rotate(${turn}) scale(${k})" fill="${color}">${[0, 72, 144, 216, 288].map((r) => `<path d="${petal}" transform="rotate(${r})"/>`).join('')}<circle r="8" fill="${d}"/></g>`;
+    body = `<rect width="100" height="100" fill="${a}"/>${flower(32 + (i * 17) % 38, 34 + (i * 11) % 34, .6, b, i * 23)}${flower(80 - (i * 7) % 20, 80 - (i * 5) % 16, .36, c, i * 41)}${flower(16 + (i * 5) % 12, 86, .2, b, i * 13)}`;
   } else {
     body = `<rect width="100" height="100" fill="${a}"/>` + [
       `<circle cx="50" cy="56" r="30" fill="${b}"/><circle cx="68" cy="30" r="11" fill="${c}"/>`,

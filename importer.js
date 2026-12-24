@@ -70,6 +70,7 @@ export async function importFiles(files, onProgress = () => {}) {
         const r = await applyLists(d);
         res.lists.fav += r.fav; res.lists.playlists += r.playlists;
       } else if (d && d.app === 'sonora' && d.kind === 'lyrics') res.lyrics += await applyLyrics(d);
+      else if (d && d.app === 'sonora' && d.kind === 'infos') await applyInfos(d);
     } catch { /* JSON étranger : ignoré */ }
   }
   return res;
@@ -85,6 +86,9 @@ export async function applyLyrics(d) {
     if (!l) continue;
     const rec = { synced: text(l.synced), plain: text(l.plain), source: text(l.source).slice(0, 20), offset: Number(l.offset) || 0 };
     if (!rec.synced && !rec.plain) continue;
+    // traduction faite sur le PC : ligne d'origine -> ligne en français
+    const fr = Object.entries(l.fr && typeof l.fr === 'object' ? l.fr : {}).filter(([, v]) => typeof v === 'string' && v).slice(0, 800).map(([k, v]) => [k.slice(0, 500), v.slice(0, 500)]);
+    if (fr.length) rec.fr = Object.fromEntries(fr);
     if (JSON.stringify(t.lyrics) === JSON.stringify(rec)) continue;
     t.lyrics = rec;
     touched.push(t);
@@ -93,29 +97,101 @@ export async function applyLyrics(d) {
   return touched.length;
 }
 
-/** Applique les favoris et playlists envoyés par Sonora PC (rapprochement par nom de fichier). */
+/** Titre, artiste, album… tels qu'ils sont affichés sur le PC (ses corrections ne sont pas écrites dans les fichiers). */
+export async function applyInfos(d) {
+  const items = d.items && typeof d.items === 'object' ? d.items : {};
+  const text = (v) => String(v || '').slice(0, 300).trim();
+  const touched = [];
+  for (const t of await getAll('tracks')) {
+    const i = Object.prototype.hasOwnProperty.call(items, t.srcName) ? items[t.srcName] : null;
+    if (!i) continue;
+    const next = {
+      title: text(i.title) || t.title, artist: text(i.artist) || t.artist, album: text(i.album), year: Number(i.year) || t.year, track: Number(i.track) || t.track,
+      addedAt: Number(i.added) || t.addedAt, pos: Number.isInteger(i.pos) ? i.pos : t.pos, // même ordre que sur le PC
+    };
+    if (Object.keys(next).every((k) => next[k] === t[k])) continue;
+    touched.push(Object.assign(t, next));
+  }
+  if (touched.length) await write(['tracks'], (tx) => { for (const t of touched) tx.objectStore('tracks').put(t); });
+  return touched.length;
+}
+
+/** Applique les favoris et playlists de Sonora PC (rapprochement par nom de fichier).
+ *  Envoi « version 2 » : le téléphone suit le PC (ordre, noms, retraits, suppressions) sans toucher à ce qui a
+ *  été créé ou ajouté sur le téléphone. Les champs `pc*` notent ce que le PC avait posé la fois précédente.
+ *  Aucun morceau n'est jamais effacé ici. */
 export async function applyLists(d) {
   const tracks = await getAll('tracks');
   const byName = new Map(tracks.map((t) => [t.srcName, t]));
-  const pls = await getAll('playlists');
+  const pls = (await getAll('playlists')).sort((a, b) => a.createdAt - b.createdAt);
+  const sync = d.version >= 2;
+  const library = sync ? String(d.library || '') : '';
+  const list = Array.isArray(d.playlists) ? d.playlists : [];
   const touchedT = new Set(), touchedP = new Set();
   let fav = 0, created = 0;
-  for (const n of Array.isArray(d.favorites) ? d.favorites : []) {
-    const t = byName.get(n);
-    if (t && !t.fav) { t.fav = true; touchedT.add(t); fav++; }
+
+  const favNames = new Set(Array.isArray(d.favorites) ? d.favorites : []);
+  for (const t of tracks) {
+    if (favNames.has(t.srcName)) {
+      if (!t.fav) { t.fav = true; fav++; touchedT.add(t); }
+      if (sync && t.pcFav !== library) { t.pcFav = library; touchedT.add(t); }
+    } else if (sync && library && t.pcFav === library) { // retiré des favoris sur ce PC
+      t.fav = false; delete t.pcFav; touchedT.add(t);
+    }
   }
-  for (const src of Array.isArray(d.playlists) ? d.playlists : []) {
+
+  const matched = [], used = new Set();
+  const base = Date.now();
+  for (const src of list) {
     const name = String(src.name || '').slice(0, 120).trim();
-    const ids = (Array.isArray(src.items) ? src.items : []).map((n) => byName.get(n)).filter(Boolean).map((t) => t.id);
-    if (!name || !ids.length) continue;
-    let p = pls.find((x) => x.name === name);
-    if (!p) { p = { id: uid(), name, ids: [], createdAt: Date.now() }; pls.push(p); created++; touchedP.add(p); }
-    for (const id of ids) if (!p.ids.includes(id)) { p.ids.push(id); touchedP.add(p); }
+    const pc = sync ? String(src.id || '') : '';
+    const ids = [...new Set((Array.isArray(src.items) ? src.items : []).map((n) => byName.get(n)).filter(Boolean).map((t) => t.id))];
+    if (!name) continue;
+    let p = (pc && pls.find((x) => x.pc === pc)) || pls.find((x) => !used.has(x) && (!sync || !x.pc) && x.name === name);
+    const before = p ? JSON.stringify(p) : '';
+    if (!p) {
+      if (!ids.length) continue; // aucun de ses morceaux n'est sur le téléphone
+      p = { id: uid(), name, ids: [], createdAt: base + matched.length };
+      pls.push(p); created++;
+    }
+    used.add(p);
+    if (sync) {
+      const had = new Set(p.pcIds || []);
+      p.ids = [...ids, ...p.ids.filter((id) => !had.has(id) && !ids.includes(id))]; // ajouts faits ici : à la fin
+      if (p.pcName === undefined || p.name === p.pcName) p.name = name; // renommée ici : on garde ce nom
+      Object.assign(p, { pc, pcName: name, pcIds: ids, pcLib: library });
+      matched.push(p);
+    } else {
+      for (const id of ids) if (!p.ids.includes(id)) p.ids.push(id);
+    }
+    if (JSON.stringify(p) !== before) touchedP.add(p);
   }
-  if (touchedT.size || touchedP.size) {
+
+  // Même ordre que sur le PC, sans déplacer les playlists créées sur le téléphone.
+  let last = 0;
+  const slots = matched.map((p) => p.createdAt).sort((a, b) => a - b);
+  matched.forEach((p, i) => {
+    last = Math.max(slots[i], last + 1);
+    if (p.createdAt !== last) { p.createdAt = last; touchedP.add(p); }
+  });
+
+  // Supprimées sur le PC : elles disparaissent, sauf si on les a complétées ou renommées ici.
+  const gone = [];
+  if (sync && library) {
+    const known = new Set(list.map((s) => String(s.id || '')));
+    for (const p of pls) {
+      if (!p.pc || p.pcLib !== library || known.has(p.pc)) continue;
+      const had = new Set(p.pcIds || []);
+      if (p.name === p.pcName && p.ids.every((id) => had.has(id))) gone.push(p.id);
+      else { delete p.pc; delete p.pcName; delete p.pcIds; delete p.pcLib; touchedP.add(p); }
+    }
+  }
+
+  if (touchedT.size || touchedP.size || gone.length) {
     await write(['tracks', 'playlists'], (tx) => {
       for (const t of touchedT) tx.objectStore('tracks').put(t);
       for (const p of touchedP) tx.objectStore('playlists').put(p);
+      for (const id of gone) tx.objectStore('playlists').delete(id);
     });
   }
   return { fav, playlists: created };

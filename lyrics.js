@@ -15,6 +15,15 @@ export function parseLyrics(l) {
   return { sync: false, lines: plain ? plain.split(/\r?\n/).map((text) => ({ t: null, text: text.trim() })) : [] };
 }
 
+// même découpe d'une ligne que sur le PC ou presque : on compare sans les mentions entre crochets
+const key = (s) => String(s).replace(/\[[^\]]*\]/g, '').trim();
+const bare = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+/** La traduction à montrer sous chaque ligne (rien si elle répète l'original). */
+export function translations(l, lines) {
+  const map = new Map(Object.entries((l && l.fr) || {}).map(([k, v]) => [key(k), v]));
+  return lines.map((x) => { const v = map.get(key(x.text)); return v && bare(v) !== bare(x.text) ? v : ''; });
+}
+
 /** Ce morceau a-t-il déjà quelque chose à montrer ? */
 export const hasLyrics = (t) => !!(t && t.lyrics && (t.lyrics.synced || t.lyrics.plain || t.lyrics.instrumental));
 
@@ -36,19 +45,21 @@ export function lyricsPanel(box) {
   // quand on fait défiler à la main, on ne ramène pas la liste tout de suite sur la ligne en cours
   for (const ev of ['touchstart', 'touchmove', 'wheel']) box.addEventListener(ev, () => { held = Date.now() + 3500; }, { passive: true });
   return {
-    set(track, state = 'none') {
+    set(track, state = 'none', french = true) {
       const l = track && track.lyrics;
-      const key = track ? `${track.id}|${l ? (l.synced || l.plain || '').length : 0}|${l ? l.offset : 0}|${hasLyrics(track) ? '' : state}` : '';
-      if (key === shown) return;
-      shown = key; cur = -1; held = 0;
+      const id = track ? `${track.id}|${l ? (l.synced || l.plain || '').length : 0}|${l ? l.offset : 0}|${hasLyrics(track) ? '' : state}|${l && l.fr ? `${Object.values(l.fr).join('').length}|${french}` : ''}` : '';
+      if (id === shown) return;
+      shown = id; cur = -1; held = 0;
       ({ lines, sync } = l ? parseLyrics(l) : { lines: [], sync: false });
       shift = (l && Number(l.offset)) || 0;
       if (!lines.length) {
         box.innerHTML = l && l.instrumental ? '<p class="ly-none">Morceau instrumental : pas de paroles.</p>' : (EMPTY[state] || EMPTY.none);
       } else {
         const note = l.source === 'ear' ? 'Transcrites automatiquement : des mots peuvent être faux.' : l.otherVersion ? 'Paroles d’une autre version : elles ne défilent pas toutes seules.' : '';
-        box.innerHTML = (note ? `<p class="ly-src">${note}</p>` : '')
-          + lines.map((x, i) => `<p class="ly-l${sync ? ' sync' : ''}"${sync ? ` data-act="ly-line" data-i="${i}"` : ''}>${esc(x.text) || '♪'}</p>`).join('');
+        const fr = translations(l, lines);
+        const button = fr.some(Boolean) ? `<p class="ly-tools"><button class="pill ly-tr${french ? ' on' : ''}" data-act="ly-tr" aria-pressed="${french}">Traduction</button></p>` : '';
+        box.innerHTML = button + (note ? `<p class="ly-src">${note}</p>` : '')
+          + lines.map((x, i) => `<p class="ly-l${sync ? ' sync' : ''}"${sync ? ` data-act="ly-line" data-i="${i}"` : ''}>${esc(x.text) || '♪'}${french && fr[i] ? `<span class="tr" lang="fr">${esc(fr[i])}</span>` : ''}</p>`).join('');
       }
       box.scrollTop = 0;
     },

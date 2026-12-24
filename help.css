@@ -1,5 +1,5 @@
 /* Aide : visite guidée et questions fréquentes. Les couleurs viennent du style en cours. */
-#tour { position: fixed; inset: 0; z-index: 90; padding: var(--sat) 0 var(--sab); pointer-events: none; }
+#tour { position: fixed; inset: 0; z-index: 905; padding: var(--sat) 0 var(--sab); pointer-events: none; }
 #tour.off { visibility: hidden; }
 #tour.off * { pointer-events: none !important; }
 .tour-shade, .tour-lock { position: absolute; pointer-events: auto; touch-action: none; }
@@ -20,7 +20,9 @@
 .tour-btns .btn { flex: 1; padding: 11px 10px; font-size: 15px; }
 .tour-btns .btn[disabled] { opacity: .35; pointer-events: none; }
 
-#tour-offer { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tab) + var(--sab) + 12px); z-index: 40; max-width: 440px; margin: 0 auto; padding: 14px 16px; background: var(--sheet-bg, var(--bg2)); color: var(--fg); border: 2px solid var(--accent); border-radius: var(--r, 4px); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
+/* la visite et sa proposition passent devant les décors des styles (jusqu'à 900) ; la proposition s'efface sous un panneau ou le lecteur */
+body:has(#sheets > *) #tour-offer, body:has(#np.open) #tour-offer { display: none; }
+#tour-offer { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tab) + var(--sab) + 12px); z-index: 905; max-width: 440px; margin: 0 auto; padding: 14px 16px; background: var(--sheet-bg, var(--bg2)); color: var(--fg); border: 2px solid var(--accent); border-radius: var(--r, 4px); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
 body.has-mini #tour-offer { bottom: calc(var(--tab) + var(--mini) + var(--sab) + 12px); }
 #tour-offer p { margin: 6px 0 12px; font-size: 14px; line-height: 1.45; color: var(--fg2); }
 #tour-offer div { display: flex; gap: 10px; }
