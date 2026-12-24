@@ -10,8 +10,10 @@ import { lyricsPanel, hasLyrics } from './lyrics.js';
 import { findLyrics } from './lrclib.js';
 import { SKINS, applySkin, currentSkin } from './skins.js';
 import * as Anim from './anim.js';
+import { faqList } from './help.js';
+import { startTour, offerTour, closeOffer } from './tour.js';
 
-const VERSION = '1.3.1';
+const VERSION = '1.4.0';
 const ACCENTS = ['#00e5ff', '#ff2bd6', '#ff2a55', '#9d5cff', '#b6ff3c', '#ffb81c', '#3d7bff'];
 // anciennes couleurs (1.0.x) -> équivalents néon ; le violet d'origine devient le cyan par défaut
 const NEON_OF = { '#8b5cf6': '#00e5ff', '#06b6d4': '#00e5ff', '#ec4899': '#ff2bd6', '#ef4444': '#ff2a55', '#f59e0b': '#ffb81c', '#10b981': '#b6ff3c', '#22c55e': '#b6ff3c', '#3b82f6': '#3d7bff' };
@@ -23,6 +25,7 @@ const S = {
   filter: '', sort: 'recent',
   ids: [], src: null,
   seeking: false, npOpen: false, lyrOn: false, lyrWeb: true,
+  faqQ: '', faqOpen: new Set(), // questions fréquentes : recherche en cours et réponses dépliées
 };
 const searching = new Set(); // morceaux dont on cherche les paroles
 let shownView = '', shownTrack = null; // pour n'animer que les vrais changements
@@ -255,6 +258,9 @@ const VIEWS = {
         <button class="btn pri big" data-act="import">${icon('download', 18)} Importer des morceaux</button>
         <p class="sp">Choisis le fichier <b>ZIP</b> reçu depuis Sonora PC, ou directement des fichiers audio (MP3, M4A, FLAC, WAV…) dans l’app Fichiers.</p>
         <button class="link" data-act="import-all">Les fichiers sont grisés ? Choisir parmi tous les fichiers</button></div>
+      <div class="card-set" id="help-card"><h3>Aide</h3><div class="help-btns">
+        <button class="btn" data-act="tour-start">${icon('play', 15)} Revoir le tutoriel</button>
+        <button class="btn" data-act="faq-open">${icon('search', 16)} Questions fréquentes</button></div></div>
       <div class="card-set"><h3>Mémoire</h3>
         <div class="kv"><span>Morceaux dans l’appli</span><b>${S.tracks.size}</b></div>
         <div class="kv"><span>Taille de la musique</span><b>${fmtBytes(total)}</b></div>
@@ -271,6 +277,15 @@ const VIEWS = {
       <div class="card-set"><h3>À propos</h3><div class="kv"><span>Sonora Mobile</span><b>${VERSION}</b></div>
         <button class="btn" data-act="check-update">${icon('refresh', 16)} Rechercher une mise à jour</button><p class="sp" id="upd"></p></div>`,
       after: fillStorage,
+    };
+  },
+
+  faq() {
+    S.src = null;
+    return {
+      html: subHeader('Réglages') + `<div class="faq">${header('Questions')}
+        <div class="tools"><div class="srch">${icon('search', 16)}<input id="faq-q" type="search" placeholder="Paroles, playlist, ZIP…" value="${esc(S.faqQ)}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div></div>
+        <div id="faq-list">${faqList(S.faqQ, S.faqOpen)}</div></div>`,
     };
   },
 };
@@ -544,10 +559,25 @@ async function doImport(files) {
   return res;
 }
 
+// ====================================================================== aide
+const tourCtx = () => ({ S, P, goTab, openNp, closeNp, render, openFaq, onEnd: () => { DB.kvSet('tourSeen', true).catch(() => {}); } });
+function openFaq() { goTab('settings'); push({ name: 'faq' }); }
+
+/** Propose le tutoriel une seule fois ; il reste ensuite dans les réglages. */
+async function offerHelp() {
+  try {
+    if (await DB.kvGet('tourSeen', false) || await DB.kvGet('tourOffered', false)) return;
+    offerTour(() => startTour(tourCtx()));
+    await DB.kvSet('tourOffered', true);
+  } catch (e) { console.warn('tutoriel', e); }
+}
+
 // ====================================================================== actions (délégation d'événements)
 const ACT = {
   tab: (el) => goTab(el.dataset.tab),
   back: () => back(),
+  'tour-start': () => { closeOffer(); startTour(tourCtx()); },
+  'faq-open': () => push({ name: 'faq' }),
   import: () => $('#picker').click(),
   'import-all': () => $('#picker-all').click(),
   'play-row': (el) => P.playList(S.ids, Number(el.dataset.i)),
@@ -641,11 +671,14 @@ function bind() {
   });
   document.addEventListener('input', (e) => {
     if (e.target.id === 'q') { S.filter = e.target.value; paintListSoon(); }
+    else if (e.target.id === 'faq-q') { S.faqQ = e.target.value; $('#faq-list').innerHTML = faqList(S.faqQ, S.faqOpen); }
   });
   document.addEventListener('change', (e) => {
     if (e.target.id === 'sort') { S.sort = e.target.value; paintList(); DB.kvSet('sort', S.sort); }
   });
-  document.addEventListener('keydown', (e) => { if (e.target.id === 'q' && e.key === 'Enter') e.target.blur(); });
+  document.addEventListener('keydown', (e) => { if ((e.target.id === 'q' || e.target.id === 'faq-q') && e.key === 'Enter') e.target.blur(); });
+  // on retient les réponses dépliées à la main (pas celles qu'une recherche ouvre d'elle-même) ; au clic, l'état est encore l'ancien
+  document.addEventListener('click', (e) => { const sm = e.target.closest('.faq summary'); if (sm) { const d = sm.parentElement; if (d.open) S.faqOpen.delete(d.dataset.faq); else S.faqOpen.add(d.dataset.faq); } });
   for (const id of ['picker', 'picker-all']) {
     const inp = $('#' + id);
     inp.addEventListener('change', () => { const files = [...inp.files]; inp.value = ''; doImport(files); });
@@ -730,7 +763,8 @@ async function init() {
     }).catch(() => {});
   }
   if (isIos() && !isStandalone() && !sessionStorage.getItem('skipInstall')) showInstallScreen();
+  else offerHelp();
 }
 
 init();
-window.__sm = { S, P, DB, importFiles, doImport, render, push, goTab, VERSION, openNp, closeNp, reloadAll };
+window.__sm = { S, P, DB, importFiles, doImport, render, push, goTab, VERSION, openNp, closeNp, reloadAll, startTour: () => startTour(tourCtx()) };

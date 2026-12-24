@@ -1,0 +1,45 @@
+/* Aide : visite guidée et questions fréquentes. Les couleurs viennent du style en cours. */
+#tour { position: fixed; inset: 0; z-index: 90; padding: var(--sat) 0 var(--sab); pointer-events: none; }
+#tour.off { visibility: hidden; }
+#tour.off * { pointer-events: none !important; }
+.tour-shade, .tour-lock { position: absolute; pointer-events: auto; touch-action: none; }
+.tour-shade { background: rgba(4, 4, 10, .62); }
+.tour-hole { position: absolute; border: 2px solid var(--accent); border-radius: 10px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); }
+#tour.try .tour-hole { animation: tour-pulse 1.3s ease-in-out infinite; }
+@keyframes tour-pulse { 50% { box-shadow: 0 0 0 7px var(--accent-soft), 0 0 0 9px var(--accent); } }
+.tour-card { position: absolute; left: 12px; right: 12px; max-width: 440px; max-height: 80vh; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; padding: 6px 16px 14px; background: var(--sheet-bg, var(--bg2)); color: var(--fg); border: 2px solid var(--accent); border-radius: var(--r, 4px); box-shadow: 0 18px 50px rgba(0, 0, 0, .55); font-size: 15px; line-height: 1.5; pointer-events: auto; }
+.tour-top { display: flex; align-items: center; justify-content: space-between; margin-right: -10px; }
+.tour-n { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--fg2); }
+.tour-card h3 { margin: 0 0 8px; font: 700 19px/1.2 var(--disp); }
+.tour-card > * { flex: none; }
+.tour-card > .tour-text { flex: 0 1 auto; min-height: 44px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.tour-text svg { vertical-align: -3px; }
+.tour-try { margin-top: 10px; padding: 7px 10px; border: 1px dashed var(--accent); border-radius: 8px; font-size: 13.5px; font-weight: 600; }
+.tour-try.ok { border-style: solid; background: var(--accent-soft); }
+.tour-btns { display: flex; gap: 10px; margin-top: 12px; }
+.tour-btns .btn { flex: 1; padding: 11px 10px; font-size: 15px; }
+.tour-btns .btn[disabled] { opacity: .35; pointer-events: none; }
+
+#tour-offer { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tab) + var(--sab) + 12px); z-index: 40; max-width: 440px; margin: 0 auto; padding: 14px 16px; background: var(--sheet-bg, var(--bg2)); color: var(--fg); border: 2px solid var(--accent); border-radius: var(--r, 4px); box-shadow: 0 14px 40px rgba(0, 0, 0, .5); }
+body.has-mini #tour-offer { bottom: calc(var(--tab) + var(--mini) + var(--sab) + 12px); }
+#tour-offer p { margin: 6px 0 12px; font-size: 14px; line-height: 1.45; color: var(--fg2); }
+#tour-offer div { display: flex; gap: 10px; }
+#tour-offer .btn { flex: 1; padding: 11px 10px; font-size: 15px; }
+
+@media (max-height: 640px) {
+  .tour-card { padding: 2px 14px 10px; font-size: 14px; line-height: 1.4; }
+  .tour-card h3 { margin-bottom: 4px; font-size: 17px; }
+  .tour-try { margin-top: 7px; padding: 5px 9px; font-size: 12.5px; }
+  .tour-btns { margin-top: 8px; }
+  .tour-btns .btn { padding: 9px 10px; }
+}
+
+.help-btns { display: flex; flex-direction: column; gap: 10px; }
+.faq h4 { margin: 22px 0 4px; font: 700 11px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--fg2); }
+.faq details { border-bottom: 1px solid var(--line); }
+.faq summary { display: flex; align-items: baseline; gap: 10px; padding: 13px 2px; font-weight: 600; line-height: 1.35; cursor: pointer; list-style: none; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::before { content: '+'; flex: none; width: 12px; font-weight: 700; color: var(--ink, var(--accent)); }
+.faq details[open] > summary::before { content: '–'; }
+.faq .a { padding: 0 2px 16px 24px; color: var(--fg2); line-height: 1.6; -webkit-user-select: text; user-select: text; }
+.faq .a b { color: var(--fg); }

@@ -59,6 +59,19 @@ function score(result, cand, track) {
   return (title + artist) / 2;
 }
 
+/** Seconde de la dernière ligne chantée d'un texte au format LRC. */
+function lastSung(lrc) {
+  let end = 0;
+  for (const m of String(lrc || '').matchAll(/\[(\d+):(\d+(?:\.\d+)?)\][ \t]*[^\s[]/g)) end = Math.max(end, Number(m[1]) * 60 + Number(m[2]));
+  return end;
+}
+/** La base contient des versions tronquées : on écarte celles qui s'arrêtent bien avant les autres. */
+function complete(found) {
+  const ends = found.map((f) => lastSung(f.r.syncedLyrics)).sort((a, b) => a - b);
+  const usual = ends[Math.floor(ends.length * 0.75)]; // là où s'arrêtent les versions les plus complètes
+  return found.filter((f) => lastSung(f.r.syncedLyrics) >= usual - 20);
+}
+
 async function ask(params) {
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(), 15000);
@@ -84,11 +97,13 @@ export async function findLyrics(track) {
   if (!found.length) return null;
   const text = (v) => String(v || '').slice(0, 100000);
   const diff = (f) => (track.duration ? Math.abs(f.r.duration - track.duration) : 0);
-  const best = found.filter((f) => f.r.syncedLyrics).sort((a, b) => diff(a) - diff(b) || b.s - a.s)[0];
+  const synced = found.filter((f) => f.r.syncedLyrics).sort((a, b) => diff(a) - diff(b) || b.s - a.s);
   // une autre version (remix, live, durée trop différente) : le texte peut servir, pas son minutage
   const version = String(track.title).match(VERSIONS);
   const sameVersion = (f) => !version || new RegExp(version[0], 'i').test(f.r.trackName);
-  if (best && diff(best) <= 12 && sameVersion(best)) return { synced: text(best.r.syncedLyrics), plain: text(best.r.plainLyrics), source: 'lrclib', offset: 0 };
+  const fits = (f) => diff(f) <= 12 && sameVersion(f);
+  const best = complete(synced.filter(fits))[0] || synced[0];
+  if (best && fits(best)) return { synced: text(best.r.syncedLyrics), plain: text(best.r.plainLyrics), source: 'lrclib', offset: 0 };
   const any = (best || found.sort((a, b) => b.s - a.s)[0]).r;
   if (any.instrumental && !any.plainLyrics) return { synced: '', plain: '', instrumental: true, source: 'lrclib', offset: 0 };
   const plain = any.plainLyrics || String(any.syncedLyrics || '').replace(/^\[[^\]]*\] ?/gm, '');
